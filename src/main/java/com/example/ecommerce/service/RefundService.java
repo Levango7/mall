@@ -15,6 +15,9 @@ public interface RefundService {
     /** 管理员拒绝退款申请 */
     RefundView reject(String refundNo, String remark);
 
+    /** 管理员主动查询渠道退款结果，用于退款中超时补偿 */
+    RefundView sync(String refundNo);
+
     /** 买家撤回待审批的退款申请 */
     RefundView cancel(Long userId, String refundNo);
 

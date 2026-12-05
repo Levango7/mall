@@ -21,6 +21,9 @@ public interface PaymentGateway {
     /** 发起退款；同一 refundNo 重复调用必须幂等 */
     RefundResult refund(RefundCommand command);
 
+    /** 查询单笔退款结果，用于渠道超时后的补偿核对 */
+    RefundQueryResult queryRefund(String paymentNo, String refundNo);
+
     /** 回调验签；实现必须对传入参数做副本，避免验签方法原地修改调用方数据 */
     boolean verifySignature(Map<String, String> params);
 }

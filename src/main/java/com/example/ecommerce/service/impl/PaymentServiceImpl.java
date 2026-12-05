@@ -105,7 +105,7 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
-    public String cashierHtml(Long userId, String paymentNo, PaymentUrls urls) {
+    public String cashierHtml(Long userId, String paymentNo, PaymentUrls urls, String csrfToken) {
         Payment payment = paymentMapper.findByPaymentNo(paymentNo);
         if (payment == null || !payment.getUserId().equals(userId)) {
             throw BusinessException.notFound("支付单不存在或无权访问");
@@ -120,7 +120,7 @@ public class PaymentServiceImpl implements PaymentService {
         PaymentLaunchCommand command = new PaymentLaunchCommand(order.getId(), order.getOrderNo(),
                 payment.getPaymentNo(), payment.getAmount(), "订单 " + order.getOrderNo(),
                 urls.getNotifyUrl(), urls.getReturnUrl(), urls.getContextPath(),
-                properties.getExpireMinutes());
+                properties.getExpireMinutes(), csrfToken);
         PaymentLaunchResult result = gateway.launch(command);
         if (result.getFormHtml() == null) {
             throw new IllegalStateException("支付渠道未返回收银台内容");
@@ -170,6 +170,7 @@ public class PaymentServiceImpl implements PaymentService {
         }
         try {
             PaymentNotifyResult result = transactionTemplate.execute(status -> {
+                lockOrderBeforePayment(paymentNo);
                 Payment payment = paymentMapper.findByPaymentNoForUpdate(paymentNo);
                 if (payment == null) {
                     audit(paymentNo, tradeNo, tradeStatus, totalAmount, true, "UNKNOWN_PAYMENT", raw);
@@ -251,6 +252,7 @@ public class PaymentServiceImpl implements PaymentService {
             return;
         }
         transactionTemplate.executeWithoutResult(status -> {
+            lockOrderBeforePayment(paymentNo);
             Payment locked = paymentMapper.findByPaymentNoForUpdate(paymentNo);
             if (locked != null && !PaymentStatus.isSuccess(locked.getStatus())) {
                 applyPaid(locked, query.getTradeNo(), query.getTradeStatus(), query.getTotalAmount(), source);
@@ -315,6 +317,14 @@ public class PaymentServiceImpl implements PaymentService {
         paymentMapper.markAbnormal(paymentNo);
         audit(paymentNo, tradeNo, tradeStatus, totalAmount, true, "ORDER_STATE_CONFLICT", raw);
         return PaymentNotifyResult.failure();
+    }
+
+    /** 与退款/订单状态变更保持"订单 -> 支付单"的加锁顺序，避免并发死锁 */
+    private void lockOrderBeforePayment(String paymentNo) {
+        Payment snapshot = paymentMapper.findByPaymentNo(paymentNo);
+        if (snapshot != null && snapshot.getOrderId() != null) {
+            orderMapper.findByIdForUpdate(snapshot.getOrderId());
+        }
     }
 
     private Payment requireVisible(Long userId, boolean admin, String paymentNo) {

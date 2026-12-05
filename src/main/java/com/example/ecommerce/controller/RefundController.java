@@ -51,6 +51,12 @@ public class RefundController {
         return ApiResponse.success(refundService.reject(refundNo, remarkOf(request)));
     }
 
+    @PostMapping("/{refundNo}/sync")
+    public ApiResponse<RefundView> sync(@PathVariable String refundNo, HttpSession session) {
+        requireAdmin(CurrentUser.get(session));
+        return ApiResponse.success(refundService.sync(refundNo));
+    }
+
     @PostMapping("/{refundNo}/cancel")
     public ApiResponse<RefundView> cancel(@PathVariable String refundNo, HttpSession session) {
         User user = CurrentUser.get(session);

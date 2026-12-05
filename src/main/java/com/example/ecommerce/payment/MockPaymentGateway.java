@@ -31,7 +31,7 @@ public class MockPaymentGateway implements PaymentGateway {
     private final Map<String, String> tradeStatus = new ConcurrentHashMap<>();
     private final Map<String, String> tradeNos = new ConcurrentHashMap<>();
     private final Map<String, String> amounts = new ConcurrentHashMap<>();
-    private final Map<String, String> refundedBy = new ConcurrentHashMap<>();
+    private final Map<String, String> refundAmounts = new ConcurrentHashMap<>();
 
     public MockPaymentGateway() {
         try {
@@ -76,6 +76,8 @@ public class MockPaymentGateway implements PaymentGateway {
                 + "<p>订单号：<span id=\"orderNo\">" + escapeHtml(command.getOrderNo()) + "</span></p>\n"
                 + "<p>应付金额：<span id=\"amount\">¥" + escapeHtml(amount) + "</span></p>\n"
                 + "<form method=\"post\" action=\"" + escapeHtml(confirmAction) + "\">\n"
+                + "<input type=\"hidden\" name=\"_csrf\" value=\""
+                + escapeHtml(command.getCsrfToken() == null ? "" : command.getCsrfToken()) + "\">\n"
                 + "<button type=\"submit\" id=\"confirmPay\">确认支付</button>\n"
                 + "</form>\n"
                 + "<p><a href=\"" + escapeHtml(orderUrl) + "\">暂不支付，返回订单</a></p>\n"
@@ -94,12 +96,20 @@ public class MockPaymentGateway implements PaymentGateway {
 
     @Override
     public RefundResult refund(RefundCommand command) {
-        // 同一退款单号重复调用视为幂等成功；不同退款单号再次退款则拒绝，避免重复退款
-        String previous = refundedBy.putIfAbsent(command.getPaymentNo(), command.getRefundNo());
-        if (previous != null && !previous.equals(command.getRefundNo())) {
-            return RefundResult.failure("该支付单已退款");
-        }
+        // 同一退款单号重复调用保持首次金额并按幂等成功处理；
+        // 不同退款单号允许部分退款，累计金额由退款服务在支付单行锁内校验。
+        refundAmounts.putIfAbsent(command.getRefundNo(),
+                command.getAmount().setScale(2, RoundingMode.HALF_UP).toPlainString());
         return RefundResult.success(tradeNos.get(command.getPaymentNo()));
+    }
+
+    @Override
+    public RefundQueryResult queryRefund(String paymentNo, String refundNo) {
+        String amount = refundAmounts.get(refundNo);
+        if (amount == null) {
+            return RefundQueryResult.queried(null, null, tradeNos.get(paymentNo));
+        }
+        return RefundQueryResult.queried("REFUND_SUCCESS", amount, tradeNos.get(paymentNo));
     }
 
     @Override

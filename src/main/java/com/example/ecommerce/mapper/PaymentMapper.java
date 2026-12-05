@@ -18,6 +18,9 @@ public interface PaymentMapper {
     /** 查询订单的成功支付单（一个订单最多一笔） */
     Payment findSuccessByOrderId(@Param("orderId") Long orderId);
 
+    /** 申请退款时锁定订单对应的成功支付单；不存在时返回 null */
+    Payment findSuccessByOrderIdForUpdate(@Param("orderId") Long orderId);
+
     void insert(Payment payment);
 
     int markSuccessIfCreated(@Param("paymentNo") String paymentNo,

@@ -5,6 +5,10 @@ import com.example.ecommerce.entity.User;
 import com.example.ecommerce.mapper.UserMapper;
 import com.example.ecommerce.payment.MockPaymentGateway;
 import com.example.ecommerce.payment.PaymentGateway;
+import com.example.ecommerce.payment.RefundCommand;
+import com.example.ecommerce.payment.RefundQueryResult;
+import com.example.ecommerce.payment.RefundResult;
+import com.example.ecommerce.service.RefundService;
 import com.example.ecommerce.service.UserService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -39,9 +44,12 @@ class RefundIntegrationTest {
     @Autowired private UserService userService;
     @Autowired private UserMapper userMapper;
     @Autowired private PaymentGateway paymentGateway;
+    @Autowired private RefundService refundService;
 
     @BeforeEach
     void cleanDatabase() {
+        // 恢复可能被异常场景测试替换的网关，避免污染后续用例
+        new RefundServiceImplAccessor(refundService, paymentGateway);
         jdbcTemplate.execute("TRUNCATE TABLE refund, payment_notify_log, payment, order_item, \"order\", cart, \"user\""
                 + " RESTART IDENTITY CASCADE");
         jdbcTemplate.update("DELETE FROM product WHERE id > 8");
@@ -81,7 +89,7 @@ class RefundIntegrationTest {
         // 退款后不可再次申请
         mockMvc.perform(post("/api/refund/apply").session(buyerSession)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"orderId\":" + orderId + ",\"reason\":\"重复申请\"}"))
+                        .content("{\"orderId\":" + orderId + ",\"amount\":7999.00,\"reason\":\"重复申请\"}"))
                 .andExpect(status().isConflict());
     }
 
@@ -94,7 +102,7 @@ class RefundIntegrationTest {
 
         mockMvc.perform(post("/api/refund/apply").session(buyerSession)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"orderId\":" + orderId + ",\"reason\":\"未支付\"}"))
+                        .content("{\"orderId\":" + orderId + ",\"amount\":7999.00,\"reason\":\"未支付\"}"))
                 .andExpect(status().isConflict());
 
         String paymentNo = createPayment(buyerSession, orderId, "idem-refund-unpaid-00002");
@@ -102,7 +110,7 @@ class RefundIntegrationTest {
 
         mockMvc.perform(post("/api/refund/apply").session(sessionFor(other))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"orderId\":" + orderId + ",\"reason\":\"越权\"}"))
+                        .content("{\"orderId\":" + orderId + ",\"amount\":7999.00,\"reason\":\"越权\"}"))
                 .andExpect(status().isNotFound());
         assertThat(count("SELECT COUNT(*) FROM refund")).isZero();
     }
@@ -116,7 +124,7 @@ class RefundIntegrationTest {
         applyRefund(session, orderId, "第一次申请");
         mockMvc.perform(post("/api/refund/apply").session(session)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"orderId\":" + orderId + ",\"reason\":\"第二次申请\"}"))
+                        .content("{\"orderId\":" + orderId + ",\"amount\":7999.00,\"reason\":\"第二次申请\"}"))
                 .andExpect(status().isConflict());
         assertThat(count("SELECT COUNT(*) FROM refund")).isEqualTo(1);
     }
@@ -244,6 +252,357 @@ class RefundIntegrationTest {
         assertThat(stock()).isEqualTo(100);
     }
 
+    @Test
+    void multiplePartialRefundsOnlyRestoresStockOnFinalFullAmount() throws Exception {
+        User buyer = createUser("refund-partial");
+        User admin = createAdmin("refund-partial-admin");
+        MockHttpSession buyerSession = sessionFor(buyer);
+        MockHttpSession adminSession = sessionFor(admin);
+        Long orderId = createPaidOrder(buyerSession, buyer.getId(), "idem-refund-partial-0001",
+                "MOCKTRADEREFP001");
+
+        String firstNo = applyRefund(buyerSession, orderId, "100.00", "部分退款一");
+        mockMvc.perform(post("/api/refund/{refundNo}/approve", firstNo).session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(2))
+                .andExpect(jsonPath("$.data.remainingAmount").value(7899.00));
+
+        assertThat(count("SELECT COUNT(*) FROM \"order\" WHERE id = " + orderId + " AND status = 1"))
+                .isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM payment WHERE order_id = " + orderId + " AND status = 1"))
+                .isEqualTo(1);
+        assertThat(stock()).isEqualTo(99);
+
+        // 部分退款成功后，订单操作不再被阻塞（管理员可发货）
+        mockMvc.perform(put("/api/order/{id}/status", orderId).session(adminSession).param("action", "SHIP"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(2));
+
+        String secondNo = applyRefund(buyerSession, orderId, "7899.00", "退剩余全部");
+        mockMvc.perform(post("/api/refund/{refundNo}/approve", secondNo).session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(2))
+                .andExpect(jsonPath("$.data.remainingAmount").value(0.00));
+
+        assertThat(count("SELECT COUNT(*) FROM \"order\" WHERE id = " + orderId + " AND status = 5"))
+                .isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM payment WHERE order_id = " + orderId + " AND status = 4"))
+                .isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM refund WHERE order_id = " + orderId + " AND status = 2"))
+                .isEqualTo(2);
+        assertThat(stock()).isEqualTo(100);
+
+        mockMvc.perform(post("/api/refund/apply").session(buyerSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":" + orderId + ",\"amount\":0.01,\"reason\":\"超额\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void invalidAndExcessiveAmountsAreRejected() throws Exception {
+        User buyer = createUser("refund-amount");
+        MockHttpSession session = sessionFor(buyer);
+        Long orderId = createPaidOrder(session, buyer.getId(), "idem-refund-amount-0001",
+                "MOCKTRADEREFA001");
+
+        for (String amount : new String[]{"0", "-1", "1.001", "null", "\"abc\""}) {
+            mockMvc.perform(post("/api/refund/apply").session(session)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"orderId\":" + orderId + ",\"amount\":" + amount + "}"))
+                    .andExpect(status().isBadRequest());
+        }
+
+        applyRefund(session, orderId, "1000.00", "第一笔");
+        User admin = createAdmin("refund-amount-admin");
+        mockMvc.perform(post("/api/refund/{refundNo}/reject",
+                        jdbcTemplate.queryForObject("SELECT refund_no FROM refund LIMIT 1", String.class))
+                        .session(sessionFor(admin))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk());
+
+        // 拒绝后额度释放：7999 可重新申请，但 7999.01 不行
+        mockMvc.perform(post("/api/refund/apply").session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":" + orderId + ",\"amount\":7999.01}"))
+                .andExpect(status().isConflict());
+        applyRefund(session, orderId, "7999.00", "重新全额申请");
+        assertThat(count("SELECT COUNT(*) FROM refund")).isEqualTo(2);
+    }
+
+    @Test
+    void uncertainChannelFailureKeepsProcessingAndSyncCanComplete() throws Exception {
+        User buyer = createUser("refund-timeout");
+        User admin = createAdmin("refund-timeout-admin");
+        MockHttpSession buyerSession = sessionFor(buyer);
+        MockHttpSession adminSession = sessionFor(admin);
+        Long orderId = createPaidOrder(buyerSession, buyer.getId(), "idem-refund-timeout-001",
+                "MOCKTRADEREFT001");
+        String refundNo = applyRefund(buyerSession, orderId, "100.00", "超时测试");
+
+        PaymentGateway flaky = new MockPaymentGateway() {
+            @Override
+            public RefundResult refund(RefundCommand command) {
+                throw new IllegalStateException("simulated network timeout");
+            }
+        };
+        RefundServiceImplAccessor accessor = new RefundServiceImplAccessor(refundService, flaky);
+        accessor.approve(refundNo);
+
+        assertThat(count("SELECT COUNT(*) FROM refund WHERE refund_no = '" + refundNo
+                + "' AND status = 1")).isEqualTo(1);
+        mockMvc.perform(post("/api/refund/apply").session(buyerSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":" + orderId + ",\"amount\":1.00}"))
+                .andExpect(status().isConflict());
+
+        // 使用正常网关同步：模拟网关没有该退款单时保持退款中
+        mockMvc.perform(post("/api/refund/{refundNo}/sync", refundNo).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(1));
+
+        // 渠道确认成功后落账（测试直接以成功结果驱动同一服务的审批恢复路径不可用，
+        // 因此用带退款记录的网关验证 sync）。
+        PaymentGateway recovered = new MockPaymentGateway() {
+            @Override
+            public RefundQueryResult queryRefund(String paymentNo, String refundNo) {
+                return RefundQueryResult.queried("REFUND_SUCCESS", "100.00", "MOCKTRADEREFT001");
+            }
+        };
+        RefundServiceImplAccessor recoveredAccessor = new RefundServiceImplAccessor(refundService, recovered);
+        recoveredAccessor.sync(refundNo);
+
+        assertThat(count("SELECT COUNT(*) FROM refund WHERE refund_no = '" + refundNo
+                + "' AND status = 2")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM \"order\" WHERE id = " + orderId + " AND status = 1"))
+                .isEqualTo(1);
+        assertThat(stock()).isEqualTo(99);
+    }
+
+    @Test
+    void refundQueryWithMismatchedAmountDoesNotComplete() throws Exception {
+        User buyer = createUser("refund-querybad");
+        User admin = createAdmin("refund-querybad-admin");
+        MockHttpSession buyerSession = sessionFor(buyer);
+        Long orderId = createPaidOrder(buyerSession, buyer.getId(), "idem-refund-querybad-01",
+                "MOCKTRADEREFQ001");
+        String refundNo = applyRefund(buyerSession, orderId, "100.00", "金额不符");
+        jdbcTemplate.update("UPDATE refund SET status = 1 WHERE refund_no = ?", refundNo);
+
+        PaymentGateway badQuery = new MockPaymentGateway() {
+            @Override
+            public RefundQueryResult queryRefund(String paymentNo, String refundNo) {
+                return RefundQueryResult.queried("REFUND_SUCCESS", "0.01", "MOCKTRADEREFQ001");
+            }
+        };
+        RefundServiceImplAccessor accessor = new RefundServiceImplAccessor(refundService, badQuery);
+        try {
+            accessor.sync(refundNo);
+        } catch (com.example.ecommerce.common.BusinessException ex) {
+            assertThat(ex.getCode()).isEqualTo("REFUND_AMOUNT_MISMATCH");
+        }
+        assertThat(count("SELECT COUNT(*) FROM refund WHERE refund_no = '" + refundNo
+                + "' AND status = 1")).isEqualTo(1);
+        assertThat(stock()).isEqualTo(99);
+    }
+
+    /**
+     * 退款服务内部固定使用 Spring 注入的网关。为了在不启动第二套上下文的情况下模拟异常/恢复，
+     * 测试通过反射替换其 gateway 字段，测试结束后恢复由 JUnit 新上下文/后续赋值控制。
+     */
+    private static final class RefundServiceImplAccessor {
+        private final RefundService service;
+        private final PaymentGateway gateway;
+
+        RefundServiceImplAccessor(RefundService service, PaymentGateway gateway) {
+            this.service = service;
+            this.gateway = gateway;
+            try {
+                java.lang.reflect.Field field = service.getClass().getDeclaredField("gateway");
+                field.setAccessible(true);
+                field.set(service, gateway);
+            } catch (ReflectiveOperationException ex) {
+                throw new IllegalStateException(ex);
+            }
+        }
+
+        void approve(String refundNo) {
+            service.approve(refundNo, "异常测试");
+        }
+
+        void sync(String refundNo) {
+            service.sync(refundNo);
+        }
+    }
+
+    @Test
+    void concurrentApprovalsCallChannelOnceAndRestoreStockOnce() throws Exception {
+        User buyer = createUser("refund-approve-concurrent");
+        User admin = createAdmin("refund-approve-concurrent-admin");
+        MockHttpSession buyerSession = sessionFor(buyer);
+        Long orderId = createPaidOrder(buyerSession, buyer.getId(), "idem-refund-appr-conc01",
+                "MOCKTRADEREFAP01");
+        String refundNo = applyRefund(buyerSession, orderId, "7999.00", "并发审批");
+
+        java.util.concurrent.atomic.AtomicInteger channelCalls = new java.util.concurrent.atomic.AtomicInteger();
+        PaymentGateway countingGateway = new MockPaymentGateway() {
+            @Override
+            public RefundResult refund(RefundCommand command) {
+                channelCalls.incrementAndGet();
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                return super.refund(command);
+            }
+        };
+        RefundServiceImplAccessor accessor = new RefundServiceImplAccessor(refundService, countingGateway);
+
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(2);
+        java.util.List<String> outcomes = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        for (int i = 0; i < 2; i++) {
+            executor.submit(() -> {
+                try {
+                    start.await();
+                    refundService.approve(refundNo, "并发");
+                    outcomes.add("OK");
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    outcomes.add("Interrupted");
+                } catch (RuntimeException ex) {
+                    outcomes.add(ex.getClass().getSimpleName());
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        start.countDown();
+        assertThat(done.await(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        executor.shutdownNow();
+
+        assertThat(outcomes).hasSize(2).contains("OK")
+                .anyMatch(value -> value.contains("BusinessException"));
+        assertThat(channelCalls.get()).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM refund WHERE refund_no = '" + refundNo + "' AND status = 2"))
+                .isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM \"order\" WHERE id = " + orderId + " AND status = 5"))
+                .isEqualTo(1);
+        assertThat(stock()).isEqualTo(100);
+
+        // 成功后重复同步必须拒绝，不得再次回补库存
+        mockMvc.perform(post("/api/refund/{refundNo}/sync", refundNo).session(sessionFor(admin)))
+                .andExpect(status().isConflict());
+        assertThat(stock()).isEqualTo(100);
+    }
+
+    @Test
+    void concurrentSyncQueriesDoNotRestoreStockTwice() throws Exception {
+        User buyer = createUser("refund-sync-concurrent");
+        MockHttpSession buyerSession = sessionFor(buyer);
+        Long orderId = createPaidOrder(buyerSession, buyer.getId(), "idem-refund-sync-conc01",
+                "MOCKTRADEREFQS01");
+        String refundNo = applyRefund(buyerSession, orderId, "7999.00", "并发查单");
+        jdbcTemplate.update("UPDATE refund SET status = 1 WHERE refund_no = ?", refundNo);
+
+        java.util.concurrent.atomic.AtomicInteger queries = new java.util.concurrent.atomic.AtomicInteger();
+        PaymentGateway slowQuery = new MockPaymentGateway() {
+            @Override
+            public RefundQueryResult queryRefund(String paymentNo, String refundNo) {
+                queries.incrementAndGet();
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+                return RefundQueryResult.queried("REFUND_SUCCESS", "7999.00", "MOCKTRADEREFQS01");
+            }
+        };
+        new RefundServiceImplAccessor(refundService, slowQuery);
+
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(2);
+        java.util.List<String> outcomes = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        for (int i = 0; i < 2; i++) {
+            executor.submit(() -> {
+                try {
+                    start.await();
+                    refundService.sync(refundNo);
+                    outcomes.add("OK");
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    outcomes.add("Interrupted");
+                } catch (RuntimeException ex) {
+                    outcomes.add(ex.getClass().getSimpleName());
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        start.countDown();
+        assertThat(done.await(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        executor.shutdownNow();
+
+        assertThat(queries.get()).isEqualTo(2);
+        assertThat(outcomes).containsOnly("OK");
+        assertThat(count("SELECT COUNT(*) FROM refund WHERE refund_no = '" + refundNo + "' AND status = 2"))
+                .isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM \"order\" WHERE id = " + orderId + " AND status = 5"))
+                .isEqualTo(1);
+        assertThat(stock()).isEqualTo(100);
+    }
+
+    @Test
+    void concurrentApplicationsCannotOverReserveOrCreateTwoInflightRefunds() throws Exception {
+        User buyer = createUser("refund-concurrent");
+        MockHttpSession session = sessionFor(buyer);
+        Long orderId = createPaidOrder(session, buyer.getId(), "idem-refund-concurrent-01",
+                "MOCKTRADEREFC01");
+
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(2);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(2);
+        java.util.List<String> outcomes = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        for (int i = 0; i < 2; i++) {
+            executor.submit(() -> {
+                ready.countDown();
+                try {
+                    start.await();
+                    com.example.ecommerce.dto.RefundApplyRequest request =
+                            new com.example.ecommerce.dto.RefundApplyRequest();
+                    request.setOrderId(orderId);
+                    request.setAmount(new java.math.BigDecimal("5000.00"));
+                    request.setReason("并发申请");
+                    refundService.apply(buyer.getId(), request);
+                    outcomes.add("OK");
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    outcomes.add("Interrupted");
+                } catch (RuntimeException ex) {
+                    outcomes.add(ex.getClass().getSimpleName());
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        ready.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        start.countDown();
+        assertThat(done.await(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        executor.shutdownNow();
+
+        assertThat(outcomes).containsExactlyInAnyOrder("OK", "BusinessException");
+        assertThat(count("SELECT COUNT(*) FROM refund WHERE order_id = " + orderId)).isEqualTo(1);
+        BigDecimal reserved = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(amount),0) FROM refund WHERE order_id = ? AND status IN (0,1,2)",
+                BigDecimal.class, orderId);
+        assertThat(reserved).isEqualByComparingTo("5000.00");
+    }
+
     private void pay(String paymentNo, String tradeNo) throws Exception {
         Map<String, String> notify = ((MockPaymentGateway) paymentGateway)
                 .buildSuccessNotify(paymentNo, tradeNo, "7999.00");
@@ -256,9 +615,15 @@ class RefundIntegrationTest {
     }
 
     private String applyRefund(MockHttpSession session, Long orderId, String reason) throws Exception {
+        return applyRefund(session, orderId, "7999.00", reason);
+    }
+
+    private String applyRefund(MockHttpSession session, Long orderId, String amount, String reason)
+            throws Exception {
         String response = mockMvc.perform(post("/api/refund/apply").session(session)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"orderId\":" + orderId + ",\"reason\":\"" + reason + "\"}"))
+                        .content("{\"orderId\":" + orderId + ",\"amount\":" + amount
+                                + ",\"reason\":\"" + reason + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value(0))
                 .andReturn().getResponse().getContentAsString();

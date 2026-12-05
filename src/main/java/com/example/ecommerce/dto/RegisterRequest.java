@@ -11,7 +11,7 @@ public class RegisterRequest {
     private String username;
 
     @NotBlank(message = "密码不能为空")
-    @Size(min = 6, max = 72, message = "密码长度应为 6-72 个字符")
+    @Size(min = 8, max = 72, message = "密码长度应为 8-72 个字符")
     private String password;
 
     @NotBlank(message = "邮箱不能为空")

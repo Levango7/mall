@@ -32,6 +32,27 @@
     let userState;
     let userRequest = null;
     let redirectingToLogin = false;
+    let csrfToken = null;
+    let csrfRequest = null;
+
+    function ensureCsrfToken(forceRefresh) {
+        if (!forceRefresh && csrfToken) {
+            return Promise.resolve(csrfToken);
+        }
+        if (!forceRefresh && csrfRequest) {
+            return csrfRequest;
+        }
+        csrfRequest = api('/user/csrf-token').then(function (data) {
+            if (!data || typeof data.token !== 'string' || !data.token) {
+                throw new Error('安全令牌获取失败');
+            }
+            csrfToken = data.token;
+            return csrfToken;
+        }).finally(function () {
+            csrfRequest = null;
+        });
+        return csrfRequest;
+    }
 
     function createElement(tagName, className, text) {
         const element = document.createElement(tagName);
@@ -122,17 +143,27 @@
     function api(path, options) {
         options = options || {};
         const method = (options.method || 'GET').toUpperCase();
-        const config = {
-            url: String(path).replace(/^\/+/, ''),
-            method: method,
-            params: options.params,
-            data: options.data,
-            signal: options.signal,
-            timeout: options.timeout
-        };
+        const unsafeMethod = ['POST', 'PUT', 'DELETE', 'PATCH'].indexOf(method) >= 0;
         const skipAuthRedirect = options.skipAuthRedirect === true;
 
-        return http.request(config).then(function (response) {
+        const sendRequest = function (token) {
+            const config = {
+                url: String(path).replace(/^\/+/, ''),
+                method: method,
+                params: options.params,
+                data: options.data,
+                signal: options.signal,
+                timeout: options.timeout,
+                headers: {}
+            };
+            if (token) {
+                config.headers['X-CSRF-TOKEN'] = token;
+            }
+            return http.request(config);
+        };
+
+        const requestPromise = unsafeMethod ? ensureCsrfToken().then(sendRequest) : sendRequest(null);
+        return requestPromise.then(function (response) {
             const body = response.data;
             if (body && typeof body === 'object' && !Array.isArray(body)
                     && Object.prototype.hasOwnProperty.call(body, 'code')
@@ -141,6 +172,11 @@
             }
             return body;
         }).catch(function (error) {
+            if (error.response && error.response.status === 403 && error.response.data
+                    && error.response.data.code === 'CSRF_INVALID' && !options.csrfRetried) {
+                csrfToken = null;
+                return api(path, Object.assign({}, options, { csrfRetried: true }));
+            }
             if (axios.isCancel(error)) {
                 const cancelError = new Error('请求已取消');
                 cancelError.code = 'ERR_CANCELED';
@@ -538,6 +574,7 @@
         createStatusBadge: createStatusBadge,
         statusText: statusText,
         formatDate: formatDate,
-        createIdempotencyKey: createIdempotencyKey
+        createIdempotencyKey: createIdempotencyKey,
+        resetCsrfToken: function () { csrfToken = null; }
     };
 })();

@@ -3,9 +3,11 @@ package com.example.ecommerce.payment;
 import com.alipay.api.AlipayApiException;
 import com.alipay.api.AlipayClient;
 import com.alipay.api.internal.util.AlipaySignature;
+import com.alipay.api.request.AlipayTradeFastpayRefundQueryRequest;
 import com.alipay.api.request.AlipayTradePagePayRequest;
 import com.alipay.api.request.AlipayTradeQueryRequest;
 import com.alipay.api.request.AlipayTradeRefundRequest;
+import com.alipay.api.response.AlipayTradeFastpayRefundQueryResponse;
 import com.alipay.api.response.AlipayTradeQueryResponse;
 import com.alipay.api.response.AlipayTradeRefundResponse;
 
@@ -91,14 +93,48 @@ public class AlipayPaymentGateway implements PaymentGateway {
                 + "}");
         try {
             AlipayTradeRefundResponse response = client.execute(request);
-            if (response == null || !response.isSuccess()) {
-                String reason = response == null ? "渠道未返回退款结果"
-                        : (response.getSubMsg() == null ? response.getMsg() : response.getSubMsg());
+            if (response == null) {
+                return RefundResult.unknown("渠道未返回退款结果");
+            }
+            if (response.isSuccess() && "Y".equalsIgnoreCase(response.getFundChange())) {
+                return RefundResult.success(response.getTradeNo());
+            }
+            String subCode = response.getSubCode();
+            String reason = response.getSubMsg() == null ? response.getMsg() : response.getSubMsg();
+            if (response.isSuccess()) {
+                // code=10000 但 fund_change != Y：不能据此认定退款成功或失败，必须查单
+                return RefundResult.unknown("渠道未确认资金变化: fund_change="
+                        + response.getFundChange());
+            }
+            if (isDefiniteBusinessRejection(subCode)) {
                 return RefundResult.failure(reason);
             }
-            return RefundResult.success(response.getTradeNo());
+            // 未列入明确业务拒绝的错误码（含 20000/aop.unknow-error、限流、系统错误）
+            // 都不能证明渠道未退款，必须保持退款中并通过查单确认。
+            return RefundResult.unknown(reason);
         } catch (AlipayApiException ex) {
             throw new IllegalStateException("支付宝退款失败", ex);
+        }
+    }
+
+    @Override
+    public RefundQueryResult queryRefund(String paymentNo, String refundNo) {
+        AlipayTradeFastpayRefundQueryRequest request = new AlipayTradeFastpayRefundQueryRequest();
+        request.setBizContent("{"
+                + "\"out_trade_no\":\"" + escapeJson(paymentNo) + "\","
+                + "\"out_request_no\":\"" + escapeJson(refundNo) + "\""
+                + "}");
+        try {
+            AlipayTradeFastpayRefundQueryResponse response = client.execute(request);
+            if (response == null || !response.isSuccess()) {
+                String reason = response == null ? "渠道未返回退款查询结果"
+                        : (response.getSubMsg() == null ? response.getMsg() : response.getSubMsg());
+                return RefundQueryResult.failure(reason);
+            }
+            return RefundQueryResult.queried(response.getRefundStatus(),
+                    response.getRefundAmount(), response.getTradeNo());
+        } catch (AlipayApiException ex) {
+            throw new IllegalStateException("支付宝退款查询失败", ex);
         }
     }
 
@@ -114,6 +150,18 @@ public class AlipayPaymentGateway implements PaymentGateway {
         } catch (AlipayApiException ex) {
             return false;
         }
+    }
+
+    private boolean isDefiniteBusinessRejection(String subCode) {
+        if (subCode == null) {
+            return false;
+        }
+        // 仅列入可以确定退款未被受理的参数/交易状态类错误；其余错误一律按未知处理。
+        return "ACQ.TRADE_NOT_EXIST".equalsIgnoreCase(subCode)
+                || "ACQ.TRADE_STATUS_ERROR".equalsIgnoreCase(subCode)
+                || "ACQ.REFUND_AMT_NOT_EQUAL_TOTAL".equalsIgnoreCase(subCode)
+                || "ACQ.INVALID_PARAMETER".equalsIgnoreCase(subCode)
+                || "ACQ.REASON_TOO_LONG".equalsIgnoreCase(subCode);
     }
 
     private String escapeJson(String value) {

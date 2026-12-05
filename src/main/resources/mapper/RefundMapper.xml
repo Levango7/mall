@@ -35,11 +35,21 @@
         SELECT <include refid="refundColumns"/> FROM refund WHERE refund_no = #{refundNo} FOR UPDATE
     </select>
 
-    <select id="findActiveByPaymentId" resultMap="refundMap">
+    <select id="findInflightByPaymentId" resultMap="refundMap">
         SELECT <include refid="refundColumns"/> FROM refund
-        WHERE payment_id = #{paymentId} AND status IN (0, 1, 2)
+        WHERE payment_id = #{paymentId} AND status IN (0, 1)
         ORDER BY id DESC
         LIMIT 1
+    </select>
+
+    <select id="sumReservedAmountByPaymentId" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(amount), 0) FROM refund
+        WHERE payment_id = #{paymentId} AND status IN (0, 1, 2)
+    </select>
+
+    <select id="sumSuccessAmountByPaymentId" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(amount), 0) FROM refund
+        WHERE payment_id = #{paymentId} AND status = 2
     </select>
 
     <select id="findByUserId" resultMap="refundMap">
@@ -51,8 +61,8 @@
         SELECT <include refid="refundColumns"/> FROM refund ORDER BY create_time DESC, id DESC
     </select>
 
-    <select id="countActiveByOrderId" resultType="int">
-        SELECT COUNT(*) FROM refund WHERE order_id = #{orderId} AND status IN (0, 1, 2)
+    <select id="countInflightByOrderId" resultType="int">
+        SELECT COUNT(*) FROM refund WHERE order_id = #{orderId} AND status IN (0, 1)
     </select>
 
     <insert id="insert" parameterType="com.example.ecommerce.entity.Refund"

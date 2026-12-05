@@ -160,8 +160,13 @@ public class OrderServiceImpl implements OrderService {
         if (order == null) {
             throw BusinessException.notFound("订单不存在或无权操作");
         }
+        // 锁定订单后再检查在途退款，与退款申请使用相同的加锁顺序，避免发货/确认收货与退款申请并发交错
+        order = orderMapper.findByIdForUpdate(orderId);
+        if (order == null) {
+            throw BusinessException.notFound("订单不存在");
+        }
         int current = order.getStatus();
-        if (refundMapper.countActiveByOrderId(orderId) > 0) {
+        if (refundMapper.countInflightByOrderId(orderId) > 0) {
             throw BusinessException.conflict("REFUND_IN_PROGRESS", "订单存在处理中的退款，暂不可操作");
         }
         OrderStatus.Transition transition = OrderStatus.transitionFor(action, current, admin);

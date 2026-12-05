@@ -10,7 +10,7 @@ import java.util.Map;
 public interface PaymentService {
     PaymentView create(Long userId, PaymentCreateRequest request, PaymentUrls urls);
 
-    String cashierHtml(Long userId, String paymentNo, PaymentUrls urls);
+    String cashierHtml(Long userId, String paymentNo, PaymentUrls urls, String csrfToken);
 
     PaymentView detail(Long userId, boolean admin, String paymentNo);
 

@@ -289,6 +289,15 @@ body {
     background-color: #f8f9fa;
 }
 
+.refund-record {
+    border-top: 1px dashed #dee2e6;
+    padding-top: 0.6rem;
+}
+
+.refund-record:first-of-type {
+    border-top: 0;
+}
+
 .checkout-item {
     display: flex;
     gap: 0.85rem;

@@ -49,6 +49,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/api/user/login",
                         "/api/user/register",
+                        "/api/user/csrf-token",
                         "/api/product/list",
                         "/api/product/detail/**",
                         "/api/payment/notify",

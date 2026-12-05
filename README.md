@@ -11,7 +11,7 @@ Spring Boot 2.7 + MyBatis + PostgreSQL + Flyway + 原生 HTML/Bootstrap 的单�
 - 订单及订单项查询、幂等创建、归属校验。
 - 待支付、已支付、已发货、已完成、已取消、已退款状态流转；取消待支付订单回补库存。
 - 支付单、支付宝电脑网站支付接入、异步回调验签、服务端主动查单兜底、回调审计日志。
-- 退款单：买家申请、管理员审批/拒绝、买家撤回；审批通过后调用渠道退款并回补库存。
+- 退款单：支持按金额多次部分退款；买家申请、管理员审批/拒绝/查单、买家撤回；累计退满后回补库存。
 - PostgreSQL 持久化与 Flyway 版本化迁移。
 - 统一 API 响应和错误码。
 
@@ -26,13 +26,15 @@ Spring Boot 2.7 + MyBatis + PostgreSQL + Flyway + 原生 HTML/Bootstrap 的单�
 
 ## 退款说明
 
-- 当前只支持**整单全额退款**：买家对已支付/已发货/已完成订单申请退款，管理员审批通过后按支付单全额调用渠道退款（支付宝 `alipay.trade.refund`）。
+- 支持**按金额、可多次的部分退款**：买家对已支付/已发货/已完成订单申请退款并填写金额，管理员逐笔审批；同一支付单同时只能有一笔待审批/退款中退款单。
+- 剩余可退金额 = 支付金额 − 待审批/退款中/退款成功退款单金额之和；已拒绝、失败、撤回的单据释放额度。申请时锁定支付单并复核累计金额，防止并发超额。
 - 退款单状态：0 待审批、1 退款中、2 退款成功、3 退款失败、4 已拒绝、5 已撤回。
-- 数据库通过部分唯一索引保证"一个支付单同一时刻只有一个有效退款单"（待审批/退款中/退款成功），避免重复退款。
-- 退款成功后：支付单置"已退款"，订单置"已退款"，并按订单明细回补库存；已取消订单收到退款时不再重复回补库存。
-- 存在有效退款单时，订单的发货、确认收货等状态操作会被拒绝（409）。
-- 退款失败或被拒绝后，买家可以重新申请；退款成功后不可再次申请。
-- 退款单表保留了 `amount` 与商户退款单号 `refund_no`（支付宝 `out_request_no`），后续可在不返工的前提下扩展多次部分退款。
+- 每笔审批通过后按该笔金额调用支付宝 `alipay.trade.refund`，`out_request_no` 为退款单号；管理员可对"退款中"单据调用退款查询（`alipay.trade.fastpay.refund.query`）补偿核对。
+- **部分退款成功时订单和支付单保持原状态，不回补库存**；累计成功退款达到支付金额后，才把支付单/订单置为"已退款"，并按订单明细一次性回补库存。已取消订单不重复回补。
+- 存在待审批/退款中退款单时，发货、确认收货等操作返回 409；部分退款成功后恢复可操作。
+- 支付宝退款同步响应只有 `fund_change=Y` 才认定成功；`fund_change=N`/缺失、`SYSTEM_ERROR` 或网络异常均保持"退款中"并继续占用额度，不能换单号重复申请，需管理员查单确认。只有渠道明确拒绝时才置失败并释放额度。
+- 退款失败、拒绝或撤回后可以重新申请；累计退满后不可再申请。
+- 当前不支持按商品明细/数量退款，因此无法把部分退款金额对应到具体商品，也不会逐笔回补库存。
 - 已取消订单若收到支付成功回调，支付单会被标记为"异常待处理"并记录渠道交易号，需人工在渠道侧退款。
 
 ## 环境要求
@@ -97,11 +99,23 @@ java -jar target\e-commerce-1.0-SNAPSHOT.jar
 | `ALIPAY_GATEWAY` | 沙箱网关 | 支付宝网关地址 |
 | `ALIPAY_APP_ID` / `ALIPAY_PRIVATE_KEY` / `ALIPAY_PUBLIC_KEY` | 空 | 支付宝凭证；也可用 `*_PATH` 指向仓库外的密钥文件 |
 | `APP_DEMO_ADMIN_ENABLED` / `APP_DEMO_ADMIN_PASSWORD` | `true` / 无（创建管理员时必填） | 本地演示管理员 |
+| `APP_CSRF_ENABLED` | `true` | 是否校验 CSRF Token；仅隔离测试可关闭，生产必须开启 |
+| `APP_LOGIN_MAX_FAILURES` / `APP_LOGIN_WINDOW_MINUTES` | `5` / `10` | 同一用户名+来源 IP 的失败锁定阈值与窗口 |
+| `APP_COOKIE_SECURE` | `false` | 生产 HTTPS 下设为 `true`，仅通过 HTTPS 发送 Session Cookie |
+
+## 安全基线
+
+- 所有 POST/PUT/DELETE/PATCH `/api/**` 请求（含登录、注册、退款）都必须携带 Session 级 CSRF Token：请求头 `X-CSRF-TOKEN` 或表单参数 `_csrf`。前端会自动通过 `GET /api/user/csrf-token` 获取并在失效后重试。
+- 支付异步通知 `/api/payment/notify` 不使用 CSRF，但必须通过支付宝签名、AppID、金额和状态校验。
+- 登录成功后旧 Session 失效并轮换 CSRF Token；Session Cookie 设置 HttpOnly、SameSite=Lax，生产 HTTPS 环境必须设置 `APP_COOKIE_SECURE=true`。
+- 登录按"用户名 + 来源 IP"进行单机内存失败计数，默认 5 次失败后锁定 10 分钟，成功登录清零；多实例部署应在 Redis/网关层实现共享限流。
+- 已设置 `Content-Security-Policy`、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`；错误响应不返回堆栈、SQL 或绑定详情。
+- 生产部署应由 Nginx/网关终止 HTTPS，并限制只允许代理访问应用端口；当前 `remoteAddr` 限流不信任 `X-Forwarded-For`。
 
 ## 数据库与迁移
 
-- 迁移脚本位于 `src/main/resources/db/migration/`：`V1__init_schema.sql`（用户、商品、订单、订单项、购物车、支付单、回调审计表）与 `V2__seed_products.sql`（8 条演示商品并修正序列）。
-- 已应用的迁移不要修改；需要变更时新增 `V3__*.sql`。校验和不匹配时测试库可直接重建。
+- 迁移脚本位于 `src/main/resources/db/migration/`：`V1__init_schema.sql`（用户、商品、订单、订单项、购物车、支付单、回调审计表）、`V2__seed_products.sql`（8 条演示商品并修正序列）、`V3__refund.sql`（退款单）与 `V4__partial_refund.sql`（允许多笔成功退款，仅限制一笔在途）。
+- 已应用的迁移不要修改；需要变更时新增 `V5__*.sql`。校验和不匹配时测试库可直接重建。
 - 旧版 `schema.sql`、`data.sql`、`init.sql` 已由 Flyway 接管并删除。
 
 ## 切换到真实支付宝沙箱
@@ -172,6 +186,7 @@ HTTP 状态码：400 参数错误、401 未登录、403 无权限、404 资源�
 | POST | `/api/user/login` | 登录 |
 | POST | `/api/user/logout` | 退出 |
 | GET | `/api/user/info` | 当前用户 |
+| GET | `/api/user/csrf-token` | 获取当前 Session 的 CSRF Token |
 | GET | `/api/product/list` | 商品列表 |
 | GET | `/api/product/detail/{id}` | 商品详情 |
 | POST/PUT/DELETE | `/api/product/add`、`/update`、`/delete/{id}` | 管理员商品维护 |
@@ -191,9 +206,10 @@ HTTP 状态码：400 参数错误、401 未登录、403 无权限、404 资源�
 | POST | `/api/payment/mock/confirm?paymentNo=` | 仅模拟网关：签名回调并投递 |
 | POST | `/api/payment/notify` | 支付宝异步回调（匿名可达，必须验签） |
 | GET | `/api/payment/return` | 支付宝同步跳转（验签后查单兜底，再跳转支付结果页） |
-| POST | `/api/refund/apply` | 买家申请整单全额退款 |
+| POST | `/api/refund/apply` | 买家申请退款（含 amount，可多次部分退款） |
 | POST | `/api/refund/{refundNo}/approve` | 管理员审批通过并调用渠道退款 |
 | POST | `/api/refund/{refundNo}/reject` | 管理员拒绝退款申请 |
+| POST | `/api/refund/{refundNo}/sync` | 管理员查询渠道退款结果（退款中补偿） |
 | POST | `/api/refund/{refundNo}/cancel` | 买家撤回待审批的退款申请 |
 | GET | `/api/refund/list` | 退款单列表；管理员可查看全部 |
 | GET | `/api/refund/detail?refundNo=` | 退款单详情 |
@@ -219,12 +235,22 @@ HTTP 状态码：400 参数错误、401 未登录、403 无权限、404 资源�
 }
 ```
 
-订单金额、商品名称和成交单价由服务端根据数据库商品生成，客户端不能指定；支付金额取自订单总额，回调金额只用于比对。
+申请部分退款请求示例：
+
+```json
+{
+  "orderId": 1,
+  "amount": 100.00,
+  "reason": "部分商品协商退款"
+}
+```
+
+订单金额、商品名称和成交单价由服务端根据数据库商品生成，客户端不能指定；支付金额取自订单总额，回调金额只用于比对。退款金额由买家提交，但必须通过服务端剩余可退金额校验。
 
 ## 数据说明
 
 - 数据保存在 PostgreSQL，应用重启不会丢失；容器数据卷为 `ecommerce-pg-data`。
-- 这是本地学习演示项目，尚未包含部分退款、优惠券、地址簿、物流、分页和完整管理员前端。
+- 这是本地学习演示项目，尚未包含按商品明细退款、优惠券、地址簿、物流、分页和完整管理员前端。
 - 演示环境默认使用模拟支付网关，不要用于真实收款。
 
 ## 恢复来源

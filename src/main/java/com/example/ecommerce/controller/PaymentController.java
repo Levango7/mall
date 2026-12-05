@@ -7,6 +7,7 @@ import com.example.ecommerce.dto.PaymentView;
 import com.example.ecommerce.entity.User;
 import com.example.ecommerce.payment.PaymentUrlResolver;
 import com.example.ecommerce.payment.PaymentUrls;
+import com.example.ecommerce.security.CsrfTokenRepository;
 import com.example.ecommerce.service.PaymentService;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -28,10 +29,13 @@ import java.nio.charset.StandardCharsets;
 public class PaymentController {
     private final PaymentService paymentService;
     private final PaymentUrlResolver urlResolver;
+    private final CsrfTokenRepository csrfTokenRepository;
 
-    public PaymentController(PaymentService paymentService, PaymentUrlResolver urlResolver) {
+    public PaymentController(PaymentService paymentService, PaymentUrlResolver urlResolver,
+                             CsrfTokenRepository csrfTokenRepository) {
         this.paymentService = paymentService;
         this.urlResolver = urlResolver;
+        this.csrfTokenRepository = csrfTokenRepository;
     }
 
     @PostMapping("/create")
@@ -47,7 +51,8 @@ public class PaymentController {
                                           HttpServletRequest servletRequest) {
         User user = CurrentUser.get(session);
         PaymentUrls urls = urlResolver.resolve(servletRequest);
-        String html = paymentService.cashierHtml(user.getId(), paymentNo, urls);
+        String html = paymentService.cashierHtml(user.getId(), paymentNo, urls,
+                csrfTokenRepository.getOrCreate(session));
         return ResponseEntity.ok()
                 .contentType(new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8))
                 .body(html);

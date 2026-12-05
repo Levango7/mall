@@ -50,6 +50,14 @@
         LIMIT 1
     </select>
 
+    <select id="findSuccessByOrderIdForUpdate" resultMap="paymentMap">
+        SELECT <include refid="paymentColumns"/> FROM payment
+        WHERE order_id = #{orderId} AND status = 1
+        ORDER BY id DESC
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
     <insert id="insert" parameterType="com.example.ecommerce.entity.Payment"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO payment (payment_no, order_id, user_id, provider, amount, status, channel_trade_no,
