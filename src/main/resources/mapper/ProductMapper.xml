@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.ProductMapper">
+    <resultMap id="productMap" type="com.example.ecommerce.entity.Product">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="description" property="description"/>
+        <result column="price" property="price"/>
+        <result column="stock" property="stock"/>
+        <result column="image" property="image"/>
+        <result column="category_id" property="categoryId"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <select id="findById" resultMap="productMap">
+        SELECT * FROM product WHERE id = #{id}
+    </select>
+
+    <select id="findAll" resultMap="productMap">
+        SELECT * FROM product WHERE status = 1 ORDER BY id
+    </select>
+
+    <select id="findByIds" resultMap="productMap">
+        SELECT * FROM product WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.Product"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO product (name, description, price, stock, image, category_id, status, create_time, update_time)
+        VALUES (#{name}, #{description}, #{price}, #{stock}, #{image}, #{categoryId}, #{status}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="update" parameterType="com.example.ecommerce.entity.Product">
+        UPDATE product
+        SET name = #{name}, description = #{description}, price = #{price}, stock = #{stock},
+            image = #{image}, category_id = #{categoryId}, status = #{status}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <delete id="delete" parameterType="java.lang.Long">
+        DELETE FROM product WHERE id = #{id}
+    </delete>
+
+    <update id="decreaseStock">
+        UPDATE product
+        SET stock = stock - #{quantity}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{productId} AND status = 1 AND stock >= #{quantity}
+    </update>
+
+    <update id="increaseStock">
+        UPDATE product
+        SET stock = stock + #{quantity}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{productId}
+    </update>
+</mapper>

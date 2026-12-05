@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.UserMapper">
+    <resultMap id="userMap" type="com.example.ecommerce.entity.User">
+        <id column="id" property="id"/>
+        <result column="username" property="username"/>
+        <result column="password" property="password"/>
+        <result column="email" property="email"/>
+        <result column="phone" property="phone"/>
+        <result column="address" property="address"/>
+        <result column="role" property="role"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <select id="findById" resultMap="userMap">
+        SELECT * FROM "user" WHERE id = #{id}
+    </select>
+
+    <select id="findByUsername" resultMap="userMap">
+        SELECT * FROM "user" WHERE username = #{username}
+    </select>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.User"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO "user" (username, password, email, phone, address, role, create_time, update_time)
+        VALUES (#{username}, #{password}, #{email}, #{phone}, #{address}, #{role}, NOW(), NOW())
+    </insert>
+
+    <update id="update" parameterType="com.example.ecommerce.entity.User">
+        UPDATE "user"
+        SET username = #{username}, password = #{password}, email = #{email}, phone = #{phone},
+            address = #{address}, role = #{role}, update_time = NOW()
+        WHERE id = #{id}
+    </update>
+
+    <delete id="delete" parameterType="java.lang.Long">
+        DELETE FROM "user" WHERE id = #{id}
+    </delete>
+</mapper>

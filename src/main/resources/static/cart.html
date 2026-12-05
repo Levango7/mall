@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>购物车 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <h1 class="h3 mb-0">我的购物车</h1>
+            <a class="btn btn-outline-primary btn-sm" href="index.html">继续购物</a>
+        </div>
+        <div id="pageMessage"></div>
+
+        <div class="form-card wide p-3 p-md-4">
+            <fieldset id="cartFieldset">
+                <legend class="visually-hidden">购物车商品列表</legend>
+                <div id="cartList"></div>
+            </fieldset>
+
+            <div class="cart-summary">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="form-check mb-0">
+                        <input class="form-check-input" type="checkbox" id="selectAll">
+                        <label class="form-check-label" for="selectAll">全选可购商品</label>
+                    </div>
+                    <div class="text-muted small" id="selectionInfo">已选择 0 件商品</div>
+                </div>
+                <div class="d-flex flex-wrap align-items-center justify-content-end gap-3 mt-3">
+                    <div>
+                        <span class="text-muted me-2">选中合计</span>
+                        <span class="total-price" id="totalAmount">¥0.00</span>
+                    </div>
+                    <button class="btn btn-primary px-4" type="button" id="checkoutBtn" disabled>去结算</button>
+                </div>
+                <p class="text-muted small text-end mb-0 mt-2" id="checkoutHint"></p>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const cartList = document.getElementById('cartList');
+            const cartFieldset = document.getElementById('cartFieldset');
+            const selectAll = document.getElementById('selectAll');
+            const totalAmount = document.getElementById('totalAmount');
+            const selectionInfo = document.getElementById('selectionInfo');
+            const checkoutBtn = document.getElementById('checkoutBtn');
+            const checkoutHint = document.getElementById('checkoutHint');
+
+            let cartItems = [];
+            let selectedIds = new Set();
+            let mutationPending = false;
+            let loadVersion = 0;
+
+            async function initialize() {
+                try {
+                    await Shop.requireUser('cart');
+                    await loadCart();
+                } catch (error) {
+                    if (error.status !== 401 && !error.redirected) {
+                        Shop.reportError(error, '#pageMessage');
+                        renderMessage('购物车加载失败，请刷新重试');
+                    }
+                }
+            }
+
+            function renderMessage(message) {
+                Shop.clear(cartList);
+                cartList.appendChild(Shop.el('div', 'empty-state', message));
+            }
+
+            function itemId(item) {
+                return Shop.positiveId(item.id);
+            }
+
+            function isAvailable(item) {
+                return item.available === true && itemId(item) !== null;
+            }
+
+            function validQuantity(value) {
+                const number = Number(value);
+                return Number.isInteger(number) && number >= 1 && number <= 100 ? number : null;
+            }
+
+            function rowSubtotal(item) {
+                if (item.subtotal !== null && item.subtotal !== undefined && Number.isFinite(Number(item.subtotal))) {
+                    return Number(item.subtotal);
+                }
+                return Number(item.price || 0) * Number(item.quantity || 0);
+            }
+
+            function createQuantityControl(item) {
+                const id = itemId(item);
+                const group = Shop.el('div', 'd-flex align-items-center gap-1');
+                const decrease = Shop.el('button', 'btn btn-outline-secondary btn-sm', '−');
+                decrease.type = 'button';
+                decrease.setAttribute('aria-label', '减少数量');
+
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.className = 'form-control form-control-sm text-center quantity-input';
+                input.min = '1';
+                input.max = '100';
+                input.step = '1';
+                input.value = String(item.quantity || 1);
+                input.setAttribute('aria-label', '商品数量');
+                input.dataset.cartId = String(id);
+
+                const increase = Shop.el('button', 'btn btn-outline-secondary btn-sm', '+');
+                increase.type = 'button';
+                increase.setAttribute('aria-label', '增加数量');
+
+                decrease.addEventListener('click', function () {
+                    const quantity = validQuantity(input.value);
+                    if (quantity === null) {
+                        input.value = String(item.quantity || 1);
+                        Shop.showMessage('数量必须为 1-100 的整数', 'warning', '#pageMessage');
+                        return;
+                    }
+                    if (quantity <= 1) {
+                        Shop.showMessage('商品数量不能少于 1，可直接删除该商品', 'info', '#pageMessage');
+                        return;
+                    }
+                    submitQuantity(item, quantity - 1, decrease);
+                });
+
+                increase.addEventListener('click', function () {
+                    const quantity = validQuantity(input.value);
+                    if (quantity === null) {
+                        input.value = String(item.quantity || 1);
+                        Shop.showMessage('数量必须为 1-100 的整数', 'warning', '#pageMessage');
+                        return;
+                    }
+                    if (quantity >= 100) {
+                        Shop.showMessage('单件商品数量不能超过 100', 'warning', '#pageMessage');
+                        return;
+                    }
+                    submitQuantity(item, quantity + 1, increase);
+                });
+
+                input.addEventListener('change', function () {
+                    const quantity = validQuantity(input.value);
+                    if (quantity === null) {
+                        input.value = String(item.quantity || 1);
+                        Shop.showMessage('数量必须为 1-100 的整数', 'warning', '#pageMessage');
+                        return;
+                    }
+                    if (quantity === Number(item.quantity)) {
+                        input.value = String(item.quantity);
+                        return;
+                    }
+                    submitQuantity(item, quantity, input);
+                });
+
+                group.appendChild(decrease);
+                group.appendChild(input);
+                group.appendChild(increase);
+                return group;
+            }
+
+            function createCartRow(item) {
+                const id = itemId(item);
+                const available = isAvailable(item);
+                const row = Shop.el('div', 'cart-row' + (available ? '' : ' cart-row-unavailable'));
+
+                const responsive = Shop.el('div', 'row g-3 align-items-center');
+                const checkColumn = Shop.el('div', 'col-auto');
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.className = 'form-check-input mt-0';
+                checkbox.checked = selectedIds.has(id);
+                checkbox.disabled = !available;
+                checkbox.setAttribute('aria-label', '选择 ' + (item.productName || '购物车商品'));
+                checkbox.addEventListener('change', function () {
+                    if (checkbox.checked) {
+                        selectedIds.add(id);
+                    } else {
+                        selectedIds.delete(id);
+                    }
+                    updateSummary();
+                });
+                checkColumn.appendChild(checkbox);
+
+                const imageColumn = Shop.el('div', 'col-auto');
+                imageColumn.appendChild(Shop.createImageFrame(item.image, item.productName, 'cart-media'));
+
+                const infoColumn = Shop.el('div', 'col');
+                infoColumn.appendChild(Shop.el('div', 'fw-semibold mb-1', item.productName || '商品信息缺失'));
+                infoColumn.appendChild(Shop.el('div', 'text-muted small mb-1', '单价 ' + Shop.money(item.price)));
+                if (!available) {
+                    infoColumn.appendChild(Shop.el(
+                        'div',
+                        'unavailable-reason',
+                        '不可结算：' + (item.unavailableReason || '商品当前不可购买')
+                    ));
+                } else if (item.stock !== null && item.stock !== undefined) {
+                    infoColumn.appendChild(Shop.el('div', 'text-muted small', '库存 ' + item.stock + ' 件'));
+                }
+
+                const quantityColumn = Shop.el('div', 'col-md-auto');
+                quantityColumn.appendChild(createQuantityControl(item));
+
+                const subtotalColumn = Shop.el('div', 'col-md-2 text-md-end');
+                subtotalColumn.appendChild(Shop.el('div', 'fw-semibold', Shop.money(rowSubtotal(item))));
+                subtotalColumn.appendChild(Shop.el('div', 'text-muted small', '小计'));
+
+                const deleteColumn = Shop.el('div', 'col-auto');
+                const deleteButton = Shop.el('button', 'btn btn-outline-danger btn-sm', '删除');
+                deleteButton.type = 'button';
+                deleteButton.addEventListener('click', function () {
+                    removeItem(item, deleteButton);
+                });
+                deleteColumn.appendChild(deleteButton);
+
+                Shop.appendAll(responsive, [checkColumn, imageColumn, infoColumn, quantityColumn, subtotalColumn, deleteColumn]);
+                row.appendChild(responsive);
+                return row;
+            }
+
+            function renderCart() {
+                Shop.clear(cartList);
+                if (!Array.isArray(cartItems) || cartItems.length === 0) {
+                    cartList.appendChild(Shop.el('div', 'empty-state', '购物车还是空的，去挑选商品吧。'));
+                } else {
+                    const fragment = document.createDocumentFragment();
+                    cartItems.forEach(function (item) {
+                        fragment.appendChild(createCartRow(item));
+                    });
+                    cartList.appendChild(fragment);
+                }
+                cartFieldset.disabled = mutationPending;
+                updateSummary();
+            }
+
+            function updateSummary() {
+                let count = 0;
+                let total = 0;
+                cartItems.forEach(function (item) {
+                    const id = itemId(item);
+                    if (isAvailable(item) && selectedIds.has(id)) {
+                        count += Number(item.quantity) || 0;
+                        total += rowSubtotal(item);
+                    }
+                });
+
+                totalAmount.textContent = Shop.money(total);
+                selectionInfo.textContent = '已选择 ' + count + ' 件商品';
+
+                const availableItems = cartItems.filter(isAvailable);
+                const selectedAvailableCount = availableItems.filter(function (item) {
+                    return selectedIds.has(itemId(item));
+                }).length;
+                const unavailableCount = cartItems.length - availableItems.length;
+
+                selectAll.checked = availableItems.length > 0 && selectedAvailableCount === availableItems.length;
+                selectAll.indeterminate = selectedAvailableCount > 0 && selectedAvailableCount < availableItems.length;
+                selectAll.disabled = mutationPending || availableItems.length === 0;
+                checkoutBtn.disabled = mutationPending || selectedAvailableCount === 0;
+
+                if (unavailableCount > 0) {
+                    checkoutHint.textContent = '有 ' + unavailableCount + ' 件失效或库存不足商品，不能参与结算。';
+                } else if (cartItems.length > 0 && selectedAvailableCount === 0) {
+                    checkoutHint.textContent = '请至少勾选一件可购商品。';
+                } else {
+                    checkoutHint.textContent = '';
+                }
+            }
+
+            async function loadCart(options) {
+                options = options || {};
+                const version = ++loadVersion;
+                if (!options.silent) {
+                    renderMessage('正在加载购物车...');
+                }
+                try {
+                    const data = await Shop.api('/cart/list');
+                    if (version !== loadVersion) {
+                        return;
+                    }
+                    if (!Array.isArray(data)) {
+                        throw new Error('购物车响应格式不正确');
+                    }
+                    cartItems = data;
+                    const validIds = new Set(data.map(itemId).filter(function (id) {
+                        return id !== null;
+                    }));
+                    Array.from(selectedIds).forEach(function (id) {
+                        if (!validIds.has(id)) {
+                            selectedIds.delete(id);
+                        }
+                    });
+                    data.forEach(function (item) {
+                        if (!isAvailable(item)) {
+                            selectedIds.delete(itemId(item));
+                        }
+                    });
+                    renderCart();
+                } catch (error) {
+                    if (version !== loadVersion) {
+                        return;
+                    }
+                    cartItems = [];
+                    selectedIds.clear();
+                    renderCart();
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            async function runMutation(request, successMessage, button) {
+                if (mutationPending) {
+                    return;
+                }
+                mutationPending = true;
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(button, true, '处理中...');
+                renderCart();
+                try {
+                    await request();
+                    if (successMessage) {
+                        Shop.showMessage(successMessage, 'success');
+                    }
+                    await loadCart({ silent: true });
+                } catch (error) {
+                    Shop.reportError(error, '#pageMessage');
+                    await loadCart({ silent: true });
+                } finally {
+                    mutationPending = false;
+                    Shop.setBusy(button, false);
+                    renderCart();
+                }
+            }
+
+            function submitQuantity(item, quantity, button) {
+                const id = itemId(item);
+                if (id === null || quantity === Number(item.quantity) || mutationPending) {
+                    return;
+                }
+                runMutation(function () {
+                    return Shop.api('/cart/update/quantity', {
+                        method: 'PUT',
+                        params: { cartId: id, quantity: quantity }
+                    });
+                }, '数量已更新', button);
+            }
+
+            function removeItem(item, button) {
+                const id = itemId(item);
+                if (id === null || mutationPending) {
+                    return;
+                }
+                if (!window.confirm('确定从购物车删除该商品吗？')) {
+                    return;
+                }
+                selectedIds.delete(id);
+                runMutation(function () {
+                    return Shop.api('/cart/delete/' + encodeURIComponent(id), { method: 'DELETE' });
+                }, '商品已删除', button);
+            }
+
+            selectAll.addEventListener('change', function () {
+                if (mutationPending) {
+                    return;
+                }
+                cartItems.forEach(function (item) {
+                    if (isAvailable(item)) {
+                        const id = itemId(item);
+                        if (selectAll.checked) {
+                            selectedIds.add(id);
+                        } else {
+                            selectedIds.delete(id);
+                        }
+                    }
+                });
+                renderCart();
+            });
+
+            checkoutBtn.addEventListener('click', function () {
+                const ids = cartItems.filter(function (item) {
+                    return isAvailable(item) && selectedIds.has(itemId(item));
+                }).map(itemId);
+                if (ids.length === 0) {
+                    Shop.showMessage('请选择可结算的购物车商品', 'warning', '#pageMessage');
+                    return;
+                }
+                window.location.assign('checkout.html?cartIds=' + encodeURIComponent(ids.join(',')));
+            });
+
+            initialize();
+        })();
+    </script>
+</body>
+</html>

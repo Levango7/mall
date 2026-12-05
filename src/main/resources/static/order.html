@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>订单 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1" id="pageTitle">我的订单</h1>
+                <p class="text-muted mb-0" id="pageSubtitle">查看订单明细、收件信息和订单状态。</p>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="order.html" id="allOrdersLink" hidden>返回全部订单</a>
+        </div>
+        <div id="pageMessage"></div>
+        <div id="orderList">
+            <div class="loading-state">正在加载订单...</div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const orderList = document.getElementById('orderList');
+            const pageTitle = document.getElementById('pageTitle');
+            const pageSubtitle = document.getElementById('pageSubtitle');
+            const allOrdersLink = document.getElementById('allOrdersLink');
+            const requestedOrderId = Shop.queryOrderId();
+
+            let currentUser = null;
+            let loadVersion = 0;
+            let actionPending = false;
+
+            async function initialize() {
+                try {
+                    currentUser = await Shop.requireUser('order');
+                    if (requestedOrderId !== null) {
+                        pageTitle.textContent = '订单详情';
+                        allOrdersLink.hidden = false;
+                        await loadOrderDetail(requestedOrderId);
+                    } else {
+                        allOrdersLink.hidden = true;
+                        if (Number(currentUser.role) === 1) {
+                            pageTitle.textContent = '全部订单';
+                            pageSubtitle.textContent = '管理员可查看订单并执行发货；其他操作仍由后端校验权限。';
+                        }
+                        await loadOrderList();
+                    }
+                } catch (error) {
+                    if (error.status !== 401 && !error.redirected) {
+                        Shop.reportError(error, '#pageMessage');
+                        renderEmpty('订单加载失败，请稍后刷新重试');
+                    }
+                }
+            }
+
+            function renderLoading(text) {
+                Shop.clear(orderList);
+                orderList.appendChild(Shop.el('div', 'loading-state', text || '正在加载订单...'));
+            }
+
+            function renderEmpty(message, showShoppingLink) {
+                Shop.clear(orderList);
+                const state = Shop.el('div', 'empty-state');
+                state.appendChild(Shop.el('p', 'mb-3', message));
+                if (showShoppingLink) {
+                    const link = Shop.el('a', 'btn btn-primary btn-sm', '去购物');
+                    link.href = 'index.html';
+                    state.appendChild(link);
+                } else if (requestedOrderId !== null) {
+                    const link = Shop.el('a', 'btn btn-outline-primary btn-sm', '返回全部订单');
+                    link.href = 'order.html';
+                    state.appendChild(link);
+                } else {
+                    const retry = Shop.el('button', 'btn btn-outline-primary btn-sm', '重新加载');
+                    retry.type = 'button';
+                    retry.addEventListener('click', loadOrderList);
+                    state.appendChild(retry);
+                }
+                orderList.appendChild(state);
+            }
+
+            function createInfoTerm(label, value) {
+                const wrapper = document.createElement('div');
+                wrapper.appendChild(Shop.el('dt', null, label));
+                wrapper.appendChild(Shop.el('dd', null, value || '未填写'));
+                return wrapper;
+            }
+
+            function createItemsTable(order) {
+                const responsive = Shop.el('div', 'table-responsive');
+                const table = Shop.el('table', 'table table-sm align-middle order-items-table');
+                const thead = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                ['商品', '单价', '数量', '小计'].forEach(function (label, index) {
+                    const th = Shop.el('th', index >= 2 ? 'text-end' : '', label);
+                    th.scope = 'col';
+                    headRow.appendChild(th);
+                });
+                thead.appendChild(headRow);
+                table.appendChild(thead);
+
+                const tbody = document.createElement('tbody');
+                const items = Array.isArray(order.items) ? order.items : [];
+                if (items.length === 0) {
+                    const row = document.createElement('tr');
+                    const cell = Shop.el('td', 'text-center text-muted py-3');
+                    cell.colSpan = 4;
+                    cell.textContent = Array.isArray(order.items)
+                        ? '该订单暂无商品明细'
+                        : '列表未包含商品明细，请进入订单详情查看';
+                    row.appendChild(cell);
+                    tbody.appendChild(row);
+                } else {
+                    items.forEach(function (item) {
+                        const row = document.createElement('tr');
+                        row.appendChild(Shop.el('td', null, item.productName || '商品快照缺失'));
+                        row.appendChild(Shop.el('td', 'text-nowrap', Shop.money(item.price)));
+                        row.appendChild(Shop.el('td', 'text-end text-nowrap', '× ' + (Number(item.quantity) || 0)));
+                        const subtotal = item.subtotal !== null && item.subtotal !== undefined
+                            ? item.subtotal
+                            : Number(item.price || 0) * Number(item.quantity || 0);
+                        row.appendChild(Shop.el('td', 'text-end text-nowrap fw-semibold', Shop.money(subtotal)));
+                        tbody.appendChild(row);
+                    });
+                }
+                table.appendChild(tbody);
+                responsive.appendChild(table);
+                return responsive;
+            }
+
+            function createActionButton(order, action, label, buttonClass) {
+                const button = Shop.el('button', 'btn btn-sm order-action-btn ' + buttonClass, label);
+                button.type = 'button';
+                button.dataset.action = action;
+                button.addEventListener('click', function () {
+                    updateStatus(order, action, button);
+                });
+                button.disabled = actionPending;
+                return button;
+            }
+
+            function createPayButton(order) {
+                const button = Shop.el('button', 'btn btn-sm order-action-btn btn-primary', '去支付');
+                button.type = 'button';
+                button.dataset.action = 'PAYMENT';
+                button.addEventListener('click', function () {
+                    startPayment(order, button);
+                });
+                button.disabled = actionPending;
+                return button;
+            }
+
+            function createOrderActions(order) {
+                const actions = Shop.el('div', 'order-actions');
+                const status = Number(order.status);
+
+                const isAdmin = currentUser && Number(currentUser.role) === 1;
+                if (!isAdmin && status === 0) {
+                    actions.appendChild(createPayButton(order));
+                    actions.appendChild(createActionButton(order, 'CANCEL', '取消订单', 'btn-outline-danger'));
+                }
+                if (isAdmin && status === 1) {
+                    actions.appendChild(createActionButton(order, 'SHIP', '标记发货', 'btn-success'));
+                }
+                if (!isAdmin && status === 2) {
+                    actions.appendChild(createActionButton(order, 'CONFIRM', '确认收货', 'btn-success'));
+                }
+
+                if (requestedOrderId === null) {
+                    const detailLink = Shop.el('a', 'btn btn-outline-secondary btn-sm', '查看明细');
+                    detailLink.href = 'order.html?orderId=' + encodeURIComponent(Shop.positiveId(order.id) || '');
+                    actions.appendChild(detailLink);
+                }
+                return actions;
+            }
+
+            function createOrderCard(order) {
+                const card = Shop.el('article', 'order-card');
+                if (requestedOrderId !== null && Shop.positiveId(order.id) === requestedOrderId) {
+                    card.classList.add('order-detail-highlight');
+                }
+
+                const header = Shop.el('div', 'order-header');
+                const heading = Shop.el('div');
+                heading.appendChild(Shop.el('div', 'order-no', '订单号：' + (order.orderNo || '—')));
+                const metaParts = [];
+                if (order.createTime) {
+                    metaParts.push('下单时间：' + Shop.formatDate(order.createTime));
+                }
+                if (order.updateTime) {
+                    metaParts.push('更新时间：' + Shop.formatDate(order.updateTime));
+                }
+                if (currentUser && Number(currentUser.role) === 1 && order.userId !== undefined && order.userId !== null) {
+                    metaParts.push('用户 ID：' + order.userId);
+                }
+                if (metaParts.length > 0) {
+                    heading.appendChild(Shop.el('div', 'order-meta mt-1', metaParts.join('　')));
+                }
+                header.appendChild(heading);
+                header.appendChild(Shop.createStatusBadge(order));
+                card.appendChild(header);
+
+                const recipient = document.createElement('dl');
+                recipient.className = 'recipient-grid';
+                Shop.appendAll(recipient, [
+                    createInfoTerm('收件人', order.recipientName),
+                    createInfoTerm('联系电话', order.recipientPhone),
+                    createInfoTerm('收货地址', order.recipientAddress)
+                ]);
+                card.appendChild(recipient);
+                card.appendChild(createItemsTable(order));
+
+                const footer = Shop.el('div', 'order-footer');
+                const total = Shop.el('div', null);
+                total.appendChild(Shop.el('span', 'text-muted me-2', '订单总额'));
+                total.appendChild(Shop.el('span', 'total-price', Shop.money(order.totalAmount)));
+                footer.appendChild(total);
+                footer.appendChild(createOrderActions(order));
+                card.appendChild(footer);
+                return card;
+            }
+
+            function renderOrders(orders) {
+                Shop.clear(orderList);
+                if (!Array.isArray(orders) || orders.length === 0) {
+                    renderEmpty(requestedOrderId === null ? '暂无订单' : '未找到该订单', requestedOrderId === null);
+                    return;
+                }
+                const fragment = document.createDocumentFragment();
+                orders.forEach(function (order) {
+                    fragment.appendChild(createOrderCard(order));
+                });
+                orderList.appendChild(fragment);
+            }
+
+            async function loadOrderList() {
+                const version = ++loadVersion;
+                renderLoading('正在加载订单列表...');
+                try {
+                    const data = await Shop.api('/order/list');
+                    if (version !== loadVersion) {
+                        return;
+                    }
+                    if (!Array.isArray(data)) {
+                        throw new Error('订单列表响应格式不正确');
+                    }
+                    renderOrders(data);
+                } catch (error) {
+                    if (version !== loadVersion) {
+                        return;
+                    }
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                        renderEmpty('订单列表加载失败，请稍后重试');
+                    }
+                }
+            }
+
+            async function loadOrderDetail(orderId) {
+                const version = ++loadVersion;
+                renderLoading('正在加载订单详情...');
+                try {
+                    const data = await Shop.api('/order/detail/' + encodeURIComponent(orderId));
+                    if (version !== loadVersion) {
+                        return;
+                    }
+                    if (!data || typeof data !== 'object') {
+                        throw new Error('订单详情响应格式不正确');
+                    }
+                    renderOrders([data]);
+                } catch (error) {
+                    if (version !== loadVersion) {
+                        return;
+                    }
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                        renderEmpty(error.status === 404 ? '订单不存在或你无权查看' : '订单详情加载失败');
+                    }
+                }
+            }
+
+            function setAllActionsDisabled(disabled) {
+                document.querySelectorAll('.order-action-btn').forEach(function (button) {
+                    button.disabled = disabled;
+                });
+            }
+
+            async function updateStatus(order, action, button) {
+                if (actionPending || !order || Shop.positiveId(order.id) === null) {
+                    return;
+                }
+                actionPending = true;
+                Shop.clearMessages('#pageMessage');
+                setAllActionsDisabled(true);
+                Shop.setBusy(button, true, '处理中...');
+                try {
+                    await Shop.api('/order/' + encodeURIComponent(order.id) + '/status', {
+                        method: 'PUT',
+                        params: { action: action }
+                    });
+                    Shop.showMessage('订单状态已更新', 'success');
+                    if (requestedOrderId !== null) {
+                        await loadOrderDetail(requestedOrderId);
+                    } else {
+                        await loadOrderList();
+                    }
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    actionPending = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                    setAllActionsDisabled(false);
+                }
+            }
+
+            async function startPayment(order, button) {
+                if (actionPending || !order || Shop.positiveId(order.id) === null) {
+                    return;
+                }
+                actionPending = true;
+                Shop.clearMessages('#pageMessage');
+                setAllActionsDisabled(true);
+                Shop.setBusy(button, true, '正在发起支付...');
+                try {
+                    const data = await Shop.api('/payment/create', {
+                        method: 'POST',
+                        data: {
+                            orderId: order.id,
+                            idempotencyKey: Shop.createIdempotencyKey()
+                        }
+                    });
+                    if (!data || typeof data.payUrl !== 'string' || !data.payUrl) {
+                        throw new Error('支付单创建失败，请稍后重试');
+                    }
+                    window.location.href = data.payUrl;
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                    actionPending = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                    setAllActionsDisabled(false);
+                }
+            }
+
+            if (requestedOrderId === null && new URLSearchParams(window.location.search).get('created') === '1') {
+                Shop.showMessage('订单已创建，请在下方查看详情', 'success');
+            }
+
+            initialize();
+        })();
+    </script>
+</body>
+</html>

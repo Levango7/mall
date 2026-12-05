@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>确认订单 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">确认订单</h1>
+                <p class="text-muted mb-0">请核对商品、金额和收件信息，订单金额以服务端计算结果为准。</p>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="cart.html">返回购物车</a>
+        </div>
+        <div id="pageMessage"></div>
+
+        <div class="row g-4">
+            <div class="col-lg-7">
+                <section class="checkout-card p-3 p-md-4" aria-labelledby="checkoutItemsTitle">
+                    <h2 class="h5 mb-3" id="checkoutItemsTitle">商品清单</h2>
+                    <div id="checkoutItems">
+                        <div class="loading-state">正在加载结算商品...</div>
+                    </div>
+                    <div class="border-top pt-3 mt-2 d-flex justify-content-between align-items-center">
+                        <span class="text-muted">订单总额</span>
+                        <span class="total-price" id="checkoutTotal">¥0.00</span>
+                    </div>
+                    <p class="unavailable-reason mb-0 mt-2" id="availabilityHint" role="alert"></p>
+                </section>
+            </div>
+
+            <div class="col-lg-5">
+                <section class="checkout-card p-3 p-md-4" aria-labelledby="recipientTitle">
+                    <h2 class="h5 mb-3" id="recipientTitle">收件信息</h2>
+                    <form id="checkoutForm">
+                        <div class="mb-3">
+                            <label for="recipientName" class="form-label">收件人姓名</label>
+                            <input type="text" class="form-control" id="recipientName"
+                                   name="recipientName" maxlength="50" autocomplete="name" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="recipientPhone" class="form-label">联系电话</label>
+                            <input type="tel" class="form-control" id="recipientPhone"
+                                   name="recipientPhone" maxlength="20" autocomplete="tel"
+                                   pattern="[0-9+\- ]{6,20}" required>
+                            <div class="form-text">6-20 位，可包含数字、加号、连字符和空格。</div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="recipientAddress" class="form-label">收货地址</label>
+                            <textarea class="form-control" id="recipientAddress" name="recipientAddress"
+                                      rows="3" maxlength="200" autocomplete="street-address" required></textarea>
+                        </div>
+                        <div id="formMessage"></div>
+                        <button type="submit" class="btn btn-primary w-100" id="submitOrderBtn" disabled>
+                            提交订单
+                        </button>
+                        <p class="text-muted small text-center mt-2 mb-0">提交期间请勿重复点击。</p>
+                    </form>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const requestedIds = Shop.parseCartIds();
+            const idempotencyKey = Shop.createIdempotencyKey();
+
+            const itemsContainer = document.getElementById('checkoutItems');
+            const totalElement = document.getElementById('checkoutTotal');
+            const availabilityHint = document.getElementById('availabilityHint');
+            const checkoutForm = document.getElementById('checkoutForm');
+            const submitButton = document.getElementById('submitOrderBtn');
+            const nameInput = document.getElementById('recipientName');
+            const phoneInput = document.getElementById('recipientPhone');
+            const addressInput = document.getElementById('recipientAddress');
+
+            let checkoutItems = [];
+            let allAvailable = false;
+            let checkoutReady = false;
+            let submitting = false;
+            let succeeded = false;
+
+            function setSubmitState() {
+                submitButton.disabled = submitting || succeeded || !checkoutReady
+                    || checkoutItems.length === 0 || !allAvailable;
+                if (succeeded) {
+                    submitButton.textContent = '订单已创建，正在跳转...';
+                } else if (submitting) {
+                    submitButton.textContent = '正在提交订单...';
+                } else {
+                    submitButton.textContent = '提交订单';
+                }
+            }
+
+            function renderItems(items) {
+                Shop.clear(itemsContainer);
+                if (!Array.isArray(items) || items.length === 0) {
+                    itemsContainer.appendChild(Shop.el('div', 'empty-state', '没有可结算的购物车商品。'));
+                    return;
+                }
+
+                const fragment = document.createDocumentFragment();
+                items.forEach(function (item) {
+                    const row = Shop.el('div', 'checkout-item');
+                    row.appendChild(Shop.createImageFrame(item.image, item.productName, 'checkout-media'));
+
+                    const info = Shop.el('div', 'checkout-item-info');
+                    info.appendChild(Shop.el('div', 'checkout-item-name', item.productName || '商品信息缺失'));
+                    info.appendChild(Shop.el(
+                        'div',
+                        'text-muted small',
+                        Shop.money(item.price) + ' × ' + (Number(item.quantity) || 0)
+                    ));
+                    if (item.available !== true) {
+                        info.appendChild(Shop.el(
+                            'div',
+                            'unavailable-reason',
+                            '不可购买：' + (item.unavailableReason || '商品已失效')
+                        ));
+                    }
+                    row.appendChild(info);
+                    row.appendChild(Shop.el('div', 'checkout-item-price fw-semibold', Shop.money(item.subtotal)));
+                    fragment.appendChild(row);
+                });
+                itemsContainer.appendChild(fragment);
+            }
+
+            function invalidSelection(message) {
+                checkoutReady = false;
+                allAvailable = false;
+                checkoutItems = [];
+                totalElement.textContent = Shop.money(0);
+                availabilityHint.textContent = message || '请返回购物车重新选择商品。';
+                renderItems([]);
+                setSubmitState();
+            }
+
+            async function loadCheckout(user) {
+                if (requestedIds.length === 0) {
+                    invalidSelection('缺少购物车项，请返回购物车勾选后再结算。');
+                    return;
+                }
+
+                nameInput.value = user && user.username ? String(user.username) : '';
+                phoneInput.value = user && user.phone ? String(user.phone) : '';
+                addressInput.value = user && user.address ? String(user.address) : '';
+
+                try {
+                    const data = await Shop.api('/cart/checkout', {
+                        params: { cartIds: requestedIds.join(',') }
+                    });
+                    if (!data || !Array.isArray(data.items)) {
+                        throw new Error('结算信息响应格式不正确');
+                    }
+
+                    const returnedIds = new Set(data.items.map(function (item) {
+                        return Shop.positiveId(item.id);
+                    }).filter(function (id) {
+                        return id !== null;
+                    }));
+                    const missing = requestedIds.filter(function (id) {
+                        return !returnedIds.has(id);
+                    });
+                    if (missing.length > 0) {
+                        invalidSelection('部分选中的购物车项已不存在，请返回购物车重新选择。');
+                        Shop.showMessage('购物车内容已变化，请重新勾选', 'warning', '#pageMessage');
+                        return;
+                    }
+
+                    checkoutItems = data.items;
+                    allAvailable = data.allAvailable === true && checkoutItems.every(function (item) {
+                        return item.available === true;
+                    });
+                    checkoutReady = true;
+                    totalElement.textContent = Shop.money(data.totalAmount);
+                    renderItems(checkoutItems);
+
+                    if (checkoutItems.length === 0) {
+                        invalidSelection('没有可结算的购物车项，请返回购物车重新选择。');
+                        return;
+                    }
+                    if (!allAvailable) {
+                        availabilityHint.textContent = '存在下架、失效或库存不足的商品，请返回购物车调整后再结算。';
+                        Shop.showMessage('选中商品中存在不可购项，暂时不能提交订单', 'warning', '#pageMessage');
+                    } else {
+                        availabilityHint.textContent = '';
+                    }
+                    setSubmitState();
+                } catch (error) {
+                    invalidSelection('结算信息加载失败，请返回购物车重试。');
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            checkoutForm.addEventListener('submit', async function (event) {
+                event.preventDefault();
+                if (submitting || succeeded || !checkoutReady || !allAvailable) {
+                    return;
+                }
+                if (!checkoutForm.reportValidity()) {
+                    return;
+                }
+
+                const recipientName = nameInput.value.trim();
+                const recipientPhone = phoneInput.value.trim();
+                const recipientAddress = addressInput.value.trim();
+                if (!recipientName || !recipientPhone || !recipientAddress) {
+                    Shop.showMessage('请完整填写收件人、联系电话和收货地址', 'warning', '#formMessage');
+                    return;
+                }
+
+                submitting = true;
+                Shop.clearMessages('#formMessage');
+                Shop.clearMessages('#pageMessage');
+                setSubmitState();
+
+                try {
+                    const data = await Shop.api('/order/create', {
+                        method: 'POST',
+                        data: {
+                            cartIds: requestedIds,
+                            recipientName: recipientName,
+                            recipientPhone: recipientPhone,
+                            recipientAddress: recipientAddress,
+                            idempotencyKey: idempotencyKey
+                        }
+                    });
+                    const orderId = data && Shop.positiveId(data.orderId !== undefined ? data.orderId : data.id);
+                    succeeded = true;
+                    setSubmitState();
+                    Shop.showMessage('订单创建成功，正在跳转订单详情...', 'success', '#formMessage');
+                    window.setTimeout(function () {
+                        if (orderId !== null) {
+                            window.location.replace('order.html?orderId=' + encodeURIComponent(orderId));
+                        } else {
+                            window.location.replace('order.html?created=1');
+                        }
+                    }, 500);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#formMessage');
+                    }
+                    submitting = false;
+                    setSubmitState();
+                    if (error.status === 409 || error.status === 404) {
+                        availabilityHint.textContent = '购物车或商品状态可能已变化，请返回购物车刷新核对后再试。';
+                    }
+                }
+            });
+
+            setSubmitState();
+            Shop.requireUser('checkout').then(loadCheckout).catch(function (error) {
+                if (error.status !== 401 && !error.redirected) {
+                    Shop.reportError(error, '#pageMessage');
+                    invalidSelection('无法获取用户或结算信息，请稍后重试。');
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

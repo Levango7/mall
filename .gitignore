@@ -1,0 +1,12 @@
+target/
+.idea/
+*.iml
+.vscode/
+*.log
+logs/
+.DS_Store
+
+# 支付密钥与本地配置
+*.pem
+*.key
+application-local.properties

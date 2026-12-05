@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.CartMapper">
+    <resultMap id="cartMap" type="com.example.ecommerce.entity.Cart">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="product_id" property="productId"/>
+        <result column="quantity" property="quantity"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <select id="findById" resultMap="cartMap">
+        SELECT * FROM cart WHERE id = #{id}
+    </select>
+
+    <select id="findByIdAndUserId" resultMap="cartMap">
+        SELECT * FROM cart WHERE id = #{id} AND user_id = #{userId}
+    </select>
+
+    <select id="findByUserId" resultMap="cartMap">
+        SELECT * FROM cart WHERE user_id = #{userId} ORDER BY id
+    </select>
+
+    <select id="findByUserIdAndIds" resultMap="cartMap">
+        SELECT * FROM cart WHERE user_id = #{userId} AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY id
+    </select>
+
+    <select id="findByUserIdAndProductId" resultMap="cartMap">
+        SELECT * FROM cart WHERE user_id = #{userId} AND product_id = #{productId}
+    </select>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.Cart"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO cart (user_id, product_id, quantity, create_time, update_time)
+        VALUES (#{userId}, #{productId}, #{quantity}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="increaseQuantity">
+        UPDATE cart
+        SET quantity = quantity + #{quantity}, update_time = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND product_id = #{productId} AND quantity + #{quantity} &lt;= 100
+    </update>
+
+    <update id="updateByIdAndUserId">
+        UPDATE cart
+        SET quantity = #{quantity}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND user_id = #{userId}
+    </update>
+
+    <delete id="deleteByIdAndUserId">
+        DELETE FROM cart WHERE id = #{id} AND user_id = #{userId}
+    </delete>
+
+    <delete id="deleteByUserIdAndIds">
+        DELETE FROM cart WHERE user_id = #{userId} AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <delete id="delete" parameterType="java.lang.Long">
+        DELETE FROM cart WHERE id = #{id}
+    </delete>
+
+    <delete id="deleteByUserId" parameterType="java.lang.Long">
+        DELETE FROM cart WHERE user_id = #{userId}
+    </delete>
+</mapper>

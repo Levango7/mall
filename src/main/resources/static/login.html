@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container">
+        <div class="form-card">
+            <h1 class="h3 text-center mb-4">用户登录</h1>
+            <div id="formMessage"></div>
+            <form id="loginForm">
+                <div class="mb-3">
+                    <label for="username" class="form-label">用户名</label>
+                    <input type="text" class="form-control" id="username" name="username"
+                           autocomplete="username" maxlength="50" required autofocus>
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">密码</label>
+                    <input type="password" class="form-control" id="password" name="password"
+                           autocomplete="current-password" maxlength="72" required>
+                </div>
+                <button type="submit" class="btn btn-primary w-100" id="loginButton">登录</button>
+            </form>
+            <p class="text-center text-muted small mt-3 mb-0">
+                还没有账号？<a href="register.html">立即注册</a>
+            </p>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const form = document.getElementById('loginForm');
+            const submitButton = document.getElementById('loginButton');
+
+            Shop.initNav('login').catch(function (error) {
+                if (error.status !== 401) {
+                    Shop.reportError(error);
+                }
+            });
+
+            if (new URLSearchParams(window.location.search).get('registered') === '1') {
+                Shop.showMessage('注册成功，请使用新账号登录', 'success', '#formMessage');
+            }
+
+            form.addEventListener('submit', async function (event) {
+                event.preventDefault();
+                if (submitButton.dataset.busy === '1') {
+                    return;
+                }
+
+                Shop.clearMessages('#formMessage');
+                Shop.setBusy(submitButton, true, '登录中...');
+                let succeeded = false;
+                try {
+                    const user = await Shop.api('/user/login', {
+                        method: 'POST',
+                        data: {
+                            username: document.getElementById('username').value,
+                            password: document.getElementById('password').value
+                        },
+                        skipAuthRedirect: true
+                    });
+                    if (!user || typeof user !== 'object') {
+                        throw new Error('登录响应格式不正确');
+                    }
+                    succeeded = true;
+                    submitButton.textContent = '登录成功';
+                    window.location.replace('index.html');
+                } catch (error) {
+                    Shop.reportError(error, '#formMessage');
+                } finally {
+                    if (!succeeded) {
+                        Shop.setBusy(submitButton, false);
+                    }
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.PaymentMapper">
+    <resultMap id="paymentMap" type="com.example.ecommerce.entity.Payment">
+        <id column="id" property="id"/>
+        <result column="payment_no" property="paymentNo"/>
+        <result column="order_id" property="orderId"/>
+        <result column="user_id" property="userId"/>
+        <result column="provider" property="provider"/>
+        <result column="amount" property="amount"/>
+        <result column="status" property="status"/>
+        <result column="channel_trade_no" property="channelTradeNo"/>
+        <result column="idempotency_key" property="idempotencyKey"/>
+        <result column="paid_time" property="paidTime"/>
+        <result column="expire_time" property="expireTime"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <sql id="paymentColumns">
+        id, payment_no, order_id, user_id, provider, amount, status, channel_trade_no,
+        idempotency_key, paid_time, expire_time, create_time, update_time
+    </sql>
+
+    <select id="findByPaymentNo" resultMap="paymentMap">
+        SELECT <include refid="paymentColumns"/> FROM payment WHERE payment_no = #{paymentNo}
+    </select>
+
+    <select id="findByPaymentNoForUpdate" resultMap="paymentMap">
+        SELECT <include refid="paymentColumns"/> FROM payment WHERE payment_no = #{paymentNo} FOR UPDATE
+    </select>
+
+    <select id="findByUserIdAndIdempotencyKey" resultMap="paymentMap">
+        SELECT <include refid="paymentColumns"/> FROM payment
+        WHERE user_id = #{userId} AND idempotency_key = #{idempotencyKey}
+    </select>
+
+    <select id="findReusableByOrderId" resultMap="paymentMap">
+        SELECT <include refid="paymentColumns"/> FROM payment
+        WHERE order_id = #{orderId} AND status = 0
+          AND (expire_time IS NULL OR expire_time &gt; CURRENT_TIMESTAMP)
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.Payment"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO payment (payment_no, order_id, user_id, provider, amount, status, channel_trade_no,
+                             idempotency_key, paid_time, expire_time, create_time, update_time)
+        VALUES (#{paymentNo}, #{orderId}, #{userId}, #{provider}, #{amount}, #{status}, #{channelTradeNo},
+                #{idempotencyKey}, #{paidTime}, #{expireTime}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="markSuccessIfCreated">
+        UPDATE payment
+        SET status = 1, channel_trade_no = #{channelTradeNo},
+            paid_time = CURRENT_TIMESTAMP, update_time = CURRENT_TIMESTAMP
+        WHERE payment_no = #{paymentNo} AND status = 0
+    </update>
+
+    <update id="markClosedIfCreated">
+        UPDATE payment
+        SET status = 2, update_time = CURRENT_TIMESTAMP
+        WHERE payment_no = #{paymentNo} AND status = 0
+    </update>
+
+    <update id="markAbnormal">
+        UPDATE payment
+        SET status = 3, update_time = CURRENT_TIMESTAMP
+        WHERE payment_no = #{paymentNo}
+    </update>
+
+    <update id="closePendingByOrderId">
+        UPDATE payment
+        SET status = 2, update_time = CURRENT_TIMESTAMP
+        WHERE order_id = #{orderId} AND status = 0
+    </update>
+</mapper>
