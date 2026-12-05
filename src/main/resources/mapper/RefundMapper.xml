@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.RefundMapper">
+    <resultMap id="refundMap" type="com.example.ecommerce.entity.Refund">
+        <id column="id" property="id"/>
+        <result column="refund_no" property="refundNo"/>
+        <result column="payment_id" property="paymentId"/>
+        <result column="payment_no" property="paymentNo"/>
+        <result column="order_id" property="orderId"/>
+        <result column="user_id" property="userId"/>
+        <result column="provider" property="provider"/>
+        <result column="amount" property="amount"/>
+        <result column="status" property="status"/>
+        <result column="reason" property="reason"/>
+        <result column="audit_remark" property="auditRemark"/>
+        <result column="channel_trade_no" property="channelTradeNo"/>
+        <result column="channel_refund_no" property="channelRefundNo"/>
+        <result column="apply_time" property="applyTime"/>
+        <result column="finish_time" property="finishTime"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <sql id="refundColumns">
+        id, refund_no, payment_id, payment_no, order_id, user_id, provider, amount, status,
+        reason, audit_remark, channel_trade_no, channel_refund_no, apply_time, finish_time,
+        create_time, update_time
+    </sql>
+
+    <select id="findByRefundNo" resultMap="refundMap">
+        SELECT <include refid="refundColumns"/> FROM refund WHERE refund_no = #{refundNo}
+    </select>
+
+    <select id="findByRefundNoForUpdate" resultMap="refundMap">
+        SELECT <include refid="refundColumns"/> FROM refund WHERE refund_no = #{refundNo} FOR UPDATE
+    </select>
+
+    <select id="findActiveByPaymentId" resultMap="refundMap">
+        SELECT <include refid="refundColumns"/> FROM refund
+        WHERE payment_id = #{paymentId} AND status IN (0, 1, 2)
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="findByUserId" resultMap="refundMap">
+        SELECT <include refid="refundColumns"/> FROM refund
+        WHERE user_id = #{userId} ORDER BY create_time DESC, id DESC
+    </select>
+
+    <select id="findAll" resultMap="refundMap">
+        SELECT <include refid="refundColumns"/> FROM refund ORDER BY create_time DESC, id DESC
+    </select>
+
+    <select id="countActiveByOrderId" resultType="int">
+        SELECT COUNT(*) FROM refund WHERE order_id = #{orderId} AND status IN (0, 1, 2)
+    </select>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.Refund"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO refund (refund_no, payment_id, payment_no, order_id, user_id, provider, amount,
+                            status, reason, audit_remark, channel_trade_no, channel_refund_no,
+                            apply_time, finish_time, create_time, update_time)
+        VALUES (#{refundNo}, #{paymentId}, #{paymentNo}, #{orderId}, #{userId}, #{provider}, #{amount},
+                #{status}, #{reason}, #{auditRemark}, #{channelTradeNo}, #{channelRefundNo},
+                CURRENT_TIMESTAMP, #{finishTime}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="markProcessingIfPending">
+        UPDATE refund
+        SET status = 1, audit_remark = #{auditRemark}, update_time = CURRENT_TIMESTAMP
+        WHERE refund_no = #{refundNo} AND status = 0
+    </update>
+
+    <update id="markSuccessIfProcessing">
+        UPDATE refund
+        SET status = 2, channel_refund_no = #{channelRefundNo}, channel_trade_no = #{channelTradeNo},
+            finish_time = CURRENT_TIMESTAMP, update_time = CURRENT_TIMESTAMP
+        WHERE refund_no = #{refundNo} AND status = 1
+    </update>
+
+    <update id="markFailedIfProcessing">
+        UPDATE refund
+        SET status = 3, audit_remark = #{auditRemark},
+            finish_time = CURRENT_TIMESTAMP, update_time = CURRENT_TIMESTAMP
+        WHERE refund_no = #{refundNo} AND status = 1
+    </update>
+
+    <update id="markRejectedIfPending">
+        UPDATE refund
+        SET status = 4, audit_remark = #{auditRemark},
+            finish_time = CURRENT_TIMESTAMP, update_time = CURRENT_TIMESTAMP
+        WHERE refund_no = #{refundNo} AND status = 0
+    </update>
+
+    <update id="markCancelledIfPending">
+        UPDATE refund
+        SET status = 5, finish_time = CURRENT_TIMESTAMP, update_time = CURRENT_TIMESTAMP
+        WHERE refund_no = #{refundNo} AND status = 0
+    </update>
+</mapper>

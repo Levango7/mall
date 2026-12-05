@@ -278,6 +278,17 @@ body {
     color: #495057;
 }
 
+.status-5 {
+    background-color: #e2e3e5;
+    color: #41464b;
+}
+
+.refund-info {
+    border-top: 1px solid #e9ecef;
+    padding: 0.75rem 1rem;
+    background-color: #f8f9fa;
+}
+
 .checkout-item {
     display: flex;
     gap: 0.85rem;

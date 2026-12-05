@@ -5,7 +5,9 @@ import com.alipay.api.AlipayClient;
 import com.alipay.api.internal.util.AlipaySignature;
 import com.alipay.api.request.AlipayTradePagePayRequest;
 import com.alipay.api.request.AlipayTradeQueryRequest;
+import com.alipay.api.request.AlipayTradeRefundRequest;
 import com.alipay.api.response.AlipayTradeQueryResponse;
+import com.alipay.api.response.AlipayTradeRefundResponse;
 
 import java.math.RoundingMode;
 import java.util.HashMap;
@@ -75,6 +77,28 @@ public class AlipayPaymentGateway implements PaymentGateway {
                     response.getTotalAmount());
         } catch (AlipayApiException ex) {
             throw new IllegalStateException("支付宝查单失败", ex);
+        }
+    }
+
+    @Override
+    public RefundResult refund(RefundCommand command) {
+        AlipayTradeRefundRequest request = new AlipayTradeRefundRequest();
+        request.setBizContent("{"
+                + "\"out_trade_no\":\"" + escapeJson(command.getPaymentNo()) + "\","
+                + "\"refund_amount\":\"" + command.getAmount().setScale(2, RoundingMode.HALF_UP).toPlainString() + "\","
+                + "\"out_request_no\":\"" + escapeJson(command.getRefundNo()) + "\","
+                + "\"refund_reason\":\"" + escapeJson(command.getReason()) + "\""
+                + "}");
+        try {
+            AlipayTradeRefundResponse response = client.execute(request);
+            if (response == null || !response.isSuccess()) {
+                String reason = response == null ? "渠道未返回退款结果"
+                        : (response.getSubMsg() == null ? response.getMsg() : response.getSubMsg());
+                return RefundResult.failure(reason);
+            }
+            return RefundResult.success(response.getTradeNo());
+        } catch (AlipayApiException ex) {
+            throw new IllegalStateException("支付宝退款失败", ex);
         }
     }
 

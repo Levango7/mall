@@ -9,6 +9,7 @@ import java.util.List;
 @Mapper
 public interface OrderMapper {
     Order findById(Long id);
+    Order findByIdForUpdate(Long id);
     Order findByUserIdAndId(@Param("userId") Long userId, @Param("id") Long id);
     Order findByIdempotencyKey(@Param("userId") Long userId, @Param("idempotencyKey") String idempotencyKey);
     List<Order> findByUserId(Long userId);

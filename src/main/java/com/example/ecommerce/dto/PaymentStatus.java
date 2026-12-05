@@ -5,6 +5,7 @@ public final class PaymentStatus {
     public static final int SUCCESS = 1;
     public static final int CLOSED = 2;
     public static final int ABNORMAL = 3;
+    public static final int REFUNDED = 4;
 
     private PaymentStatus() {
     }
@@ -18,6 +19,7 @@ public final class PaymentStatus {
             case SUCCESS: return "支付成功";
             case CLOSED: return "已关闭";
             case ABNORMAL: return "异常待处理";
+            case REFUNDED: return "已退款";
             default: return "未知状态";
         }
     }

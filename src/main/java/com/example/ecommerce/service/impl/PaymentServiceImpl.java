@@ -275,11 +275,15 @@ public class PaymentServiceImpl implements PaymentService {
                 audit(paymentNo, tradeNo, tradeStatus, totalAmount, true, "IDEMPOTENT", raw);
                 return PaymentNotifyResult.success();
             }
+            if (currentStatus == PaymentStatus.REFUNDED) {
+                audit(paymentNo, tradeNo, tradeStatus, totalAmount, true, "REFUNDED_NO_ACTION", raw);
+                return PaymentNotifyResult.success();
+            }
             if (currentStatus == PaymentStatus.CLOSED) {
                 Order cancelled = orderMapper.findById(payment.getOrderId());
                 if (cancelled != null && cancelled.getStatus() != null
                         && cancelled.getStatus() == OrderStatus.CANCELLED) {
-                    paymentMapper.markAbnormal(paymentNo);
+                    paymentMapper.markAbnormalWithTradeNo(paymentNo, tradeNo);
                     audit(paymentNo, tradeNo, tradeStatus, totalAmount, true, "ORDER_CANCELLED", raw);
                     log.error("已取消订单收到支付成功回调，需人工处理: paymentNo={}, orderId={}",
                             paymentNo, payment.getOrderId());
@@ -302,7 +306,7 @@ public class PaymentServiceImpl implements PaymentService {
             return PaymentNotifyResult.success();
         }
         if (orderStatus == OrderStatus.CANCELLED) {
-            paymentMapper.markAbnormal(paymentNo);
+            paymentMapper.markAbnormalWithTradeNo(paymentNo, tradeNo);
             audit(paymentNo, tradeNo, tradeStatus, totalAmount, true, "ORDER_CANCELLED", raw);
             log.error("已取消订单收到支付成功回调，需人工处理: paymentNo={}, orderId={}",
                     paymentNo, payment.getOrderId());

@@ -24,6 +24,10 @@
         SELECT <include refid="orderColumns"/> FROM "order" WHERE id = #{id}
     </select>
 
+    <select id="findByIdForUpdate" resultMap="orderMap">
+        SELECT <include refid="orderColumns"/> FROM "order" WHERE id = #{id} FOR UPDATE
+    </select>
+
     <select id="findByUserIdAndId" resultMap="orderMap">
         SELECT <include refid="orderColumns"/> FROM "order" WHERE id = #{id} AND user_id = #{userId}
     </select>

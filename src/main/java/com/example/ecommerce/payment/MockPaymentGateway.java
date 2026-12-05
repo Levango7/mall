@@ -31,6 +31,7 @@ public class MockPaymentGateway implements PaymentGateway {
     private final Map<String, String> tradeStatus = new ConcurrentHashMap<>();
     private final Map<String, String> tradeNos = new ConcurrentHashMap<>();
     private final Map<String, String> amounts = new ConcurrentHashMap<>();
+    private final Map<String, String> refundedBy = new ConcurrentHashMap<>();
 
     public MockPaymentGateway() {
         try {
@@ -89,6 +90,16 @@ public class MockPaymentGateway implements PaymentGateway {
         return new PaymentQueryResult(tradeNos.get(paymentNo),
                 tradeStatus.getOrDefault(paymentNo, WAIT_BUYER_PAY),
                 amounts.get(paymentNo));
+    }
+
+    @Override
+    public RefundResult refund(RefundCommand command) {
+        // 同一退款单号重复调用视为幂等成功；不同退款单号再次退款则拒绝，避免重复退款
+        String previous = refundedBy.putIfAbsent(command.getPaymentNo(), command.getRefundNo());
+        if (previous != null && !previous.equals(command.getRefundNo())) {
+            return RefundResult.failure("该支付单已退款");
+        }
+        return RefundResult.success(tradeNos.get(command.getPaymentNo()));
     }
 
     @Override

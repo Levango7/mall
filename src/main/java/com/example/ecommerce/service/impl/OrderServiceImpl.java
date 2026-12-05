@@ -12,6 +12,7 @@ import com.example.ecommerce.mapper.OrderItemMapper;
 import com.example.ecommerce.mapper.OrderMapper;
 import com.example.ecommerce.mapper.PaymentMapper;
 import com.example.ecommerce.mapper.ProductMapper;
+import com.example.ecommerce.mapper.RefundMapper;
 import com.example.ecommerce.service.CartService;
 import com.example.ecommerce.service.OrderService;
 import org.slf4j.Logger;
@@ -36,17 +37,20 @@ public class OrderServiceImpl implements OrderService {
     private final OrderItemMapper orderItemMapper;
     private final ProductMapper productMapper;
     private final PaymentMapper paymentMapper;
+    private final RefundMapper refundMapper;
     private final CartService cartService;
     private final TransactionTemplate transactionTemplate;
 
     public OrderServiceImpl(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                             ProductMapper productMapper, PaymentMapper paymentMapper,
+                            RefundMapper refundMapper,
                             CartService cartService,
                             PlatformTransactionManager transactionManager) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.productMapper = productMapper;
         this.paymentMapper = paymentMapper;
+        this.refundMapper = refundMapper;
         this.cartService = cartService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -157,6 +161,9 @@ public class OrderServiceImpl implements OrderService {
             throw BusinessException.notFound("订单不存在或无权操作");
         }
         int current = order.getStatus();
+        if (refundMapper.countActiveByOrderId(orderId) > 0) {
+            throw BusinessException.conflict("REFUND_IN_PROGRESS", "订单存在处理中的退款，暂不可操作");
+        }
         OrderStatus.Transition transition = OrderStatus.transitionFor(action, current, admin);
         int target = transition.getTargetStatus();
         if (orderMapper.updateStatusIfCurrent(orderId, current, target) != 1) {

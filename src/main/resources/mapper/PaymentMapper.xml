@@ -43,6 +43,13 @@
         LIMIT 1
     </select>
 
+    <select id="findSuccessByOrderId" resultMap="paymentMap">
+        SELECT <include refid="paymentColumns"/> FROM payment
+        WHERE order_id = #{orderId} AND status = 1
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
     <insert id="insert" parameterType="com.example.ecommerce.entity.Payment"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO payment (payment_no, order_id, user_id, provider, amount, status, channel_trade_no,
@@ -68,6 +75,20 @@
         UPDATE payment
         SET status = 3, update_time = CURRENT_TIMESTAMP
         WHERE payment_no = #{paymentNo}
+    </update>
+
+    <!-- 记录渠道交易号，便于异常支付单后续人工退款 -->
+    <update id="markAbnormalWithTradeNo">
+        UPDATE payment
+        SET status = 3, channel_trade_no = COALESCE(#{channelTradeNo}, channel_trade_no),
+            update_time = CURRENT_TIMESTAMP
+        WHERE payment_no = #{paymentNo}
+    </update>
+
+    <update id="markRefundedIfSuccess">
+        UPDATE payment
+        SET status = 4, update_time = CURRENT_TIMESTAMP
+        WHERE payment_no = #{paymentNo} AND status = 1
     </update>
 
     <update id="closePendingByOrderId">

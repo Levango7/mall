@@ -40,6 +40,7 @@
             let currentUser = null;
             let loadVersion = 0;
             let actionPending = false;
+            let refundsByOrderId = {};
 
             async function initialize() {
                 try {
@@ -161,6 +162,67 @@
                 return button;
             }
 
+            function refundOf(order) {
+                const orderId = Shop.positiveId(order && order.id);
+                return orderId === null ? null : (refundsByOrderId[orderId] || null);
+            }
+
+            function hasActiveRefund(order) {
+                const refund = refundOf(order);
+                return !!refund && [0, 1, 2].indexOf(Number(refund.status)) >= 0;
+            }
+
+            function createRefundButton(label, buttonClass, handler) {
+                const button = Shop.el('button', 'btn btn-sm order-action-btn ' + buttonClass, label);
+                button.type = 'button';
+                button.addEventListener('click', handler);
+                button.disabled = actionPending;
+                return button;
+            }
+
+            function createRefundSection(order) {
+                const refund = refundOf(order);
+                if (!refund) {
+                    return null;
+                }
+                const isAdmin = currentUser && Number(currentUser.role) === 1;
+                const block = Shop.el('div', 'refund-info');
+                block.appendChild(Shop.el('div', 'fw-semibold', '退款状态：' + (refund.statusText || '未知状态')));
+
+                const parts = ['退款单号：' + (refund.refundNo || '—'), '退款金额：' + Shop.money(refund.amount)];
+                if (refund.reason) {
+                    parts.push('申请原因：' + refund.reason);
+                }
+                if (refund.auditRemark) {
+                    parts.push('审批备注：' + refund.auditRemark);
+                }
+                if (refund.applyTime) {
+                    parts.push('申请时间：' + Shop.formatDate(refund.applyTime));
+                }
+                if (refund.finishTime) {
+                    parts.push('完成时间：' + Shop.formatDate(refund.finishTime));
+                }
+                block.appendChild(Shop.el('div', 'text-muted small mt-1', parts.join('　')));
+
+                if (Number(refund.status) === 0) {
+                    const actions = Shop.el('div', 'order-actions mt-2');
+                    if (isAdmin) {
+                        actions.appendChild(createRefundButton('同意退款', 'btn-success', function () {
+                            approveRefund(refund);
+                        }));
+                        actions.appendChild(createRefundButton('拒绝退款', 'btn-outline-danger', function () {
+                            rejectRefund(refund);
+                        }));
+                    } else {
+                        actions.appendChild(createRefundButton('撤回申请', 'btn-outline-secondary', function () {
+                            cancelRefund(refund);
+                        }));
+                    }
+                    block.appendChild(actions);
+                }
+                return block;
+            }
+
             function createOrderActions(order) {
                 const actions = Shop.el('div', 'order-actions');
                 const status = Number(order.status);
@@ -175,6 +237,12 @@
                 }
                 if (!isAdmin && status === 2) {
                     actions.appendChild(createActionButton(order, 'CONFIRM', '确认收货', 'btn-success'));
+                }
+                if (!isAdmin && [1, 2, 3].indexOf(status) >= 0 && !hasActiveRefund(order)) {
+                    const button = createRefundButton('申请退款', 'btn-outline-warning', function () {
+                        applyRefund(order, button);
+                    });
+                    actions.appendChild(button);
                 }
 
                 if (requestedOrderId === null) {
@@ -228,6 +296,11 @@
                 footer.appendChild(total);
                 footer.appendChild(createOrderActions(order));
                 card.appendChild(footer);
+
+                const refundSection = createRefundSection(order);
+                if (refundSection) {
+                    card.appendChild(refundSection);
+                }
                 return card;
             }
 
@@ -244,10 +317,30 @@
                 orderList.appendChild(fragment);
             }
 
+            async function loadRefunds() {
+                try {
+                    const data = await Shop.api('/refund/list');
+                    const grouped = {};
+                    if (Array.isArray(data)) {
+                        // 列表按时间倒序返回，每个订单保留最新一条退款记录
+                        data.forEach(function (refund) {
+                            const orderId = Shop.positiveId(refund && refund.orderId);
+                            if (orderId !== null && !grouped[orderId]) {
+                                grouped[orderId] = refund;
+                            }
+                        });
+                    }
+                    refundsByOrderId = grouped;
+                } catch (error) {
+                    refundsByOrderId = {};
+                }
+            }
+
             async function loadOrderList() {
                 const version = ++loadVersion;
                 renderLoading('正在加载订单列表...');
                 try {
+                    await loadRefunds();
                     const data = await Shop.api('/order/list');
                     if (version !== loadVersion) {
                         return;
@@ -271,6 +364,7 @@
                 const version = ++loadVersion;
                 renderLoading('正在加载订单详情...');
                 try {
+                    await loadRefunds();
                     const data = await Shop.api('/order/detail/' + encodeURIComponent(orderId));
                     if (version !== loadVersion) {
                         return;
@@ -358,6 +452,83 @@
                     }
                     setAllActionsDisabled(false);
                 }
+            }
+
+            function reloadOrders() {
+                return requestedOrderId !== null ? loadOrderDetail(requestedOrderId) : loadOrderList();
+            }
+
+            async function runRefundAction(button, busyText, successMessage, request) {
+                if (actionPending) {
+                    return;
+                }
+                actionPending = true;
+                Shop.clearMessages('#pageMessage');
+                setAllActionsDisabled(true);
+                if (button) {
+                    Shop.setBusy(button, true, busyText);
+                }
+                try {
+                    await request();
+                    Shop.showMessage(successMessage, 'success');
+                    await reloadOrders();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    actionPending = false;
+                    if (button && button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                    setAllActionsDisabled(false);
+                }
+            }
+
+            function applyRefund(order, button) {
+                const reason = window.prompt('请输入退款原因', '不想要了');
+                if (reason === null) {
+                    return;
+                }
+                runRefundAction(button, '正在提交...', '退款申请已提交，等待管理员审批', function () {
+                    return Shop.api('/refund/apply', {
+                        method: 'POST',
+                        data: { orderId: order.id, reason: reason }
+                    });
+                });
+            }
+
+            function approveRefund(refund) {
+                if (!window.confirm('确认同意退款？将按订单全额退款。')) {
+                    return;
+                }
+                runRefundAction(null, '', '退款已完成', function () {
+                    return Shop.api('/refund/' + encodeURIComponent(refund.refundNo) + '/approve', {
+                        method: 'POST',
+                        data: { remark: '' }
+                    });
+                });
+            }
+
+            function rejectRefund(refund) {
+                const remark = window.prompt('请输入拒绝原因', '不符合退款条件');
+                if (remark === null) {
+                    return;
+                }
+                runRefundAction(null, '', '已拒绝该退款申请', function () {
+                    return Shop.api('/refund/' + encodeURIComponent(refund.refundNo) + '/reject', {
+                        method: 'POST',
+                        data: { remark: remark }
+                    });
+                });
+            }
+
+            function cancelRefund(refund) {
+                runRefundAction(null, '', '退款申请已撤回', function () {
+                    return Shop.api('/refund/' + encodeURIComponent(refund.refundNo) + '/cancel', {
+                        method: 'POST'
+                    });
+                });
             }
 
             if (requestedOrderId === null && new URLSearchParams(window.location.search).get('created') === '1') {

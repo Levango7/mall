@@ -15,6 +15,9 @@ public interface PaymentMapper {
 
     Payment findReusableByOrderId(@Param("orderId") Long orderId);
 
+    /** 查询订单的成功支付单（一个订单最多一笔） */
+    Payment findSuccessByOrderId(@Param("orderId") Long orderId);
+
     void insert(Payment payment);
 
     int markSuccessIfCreated(@Param("paymentNo") String paymentNo,
@@ -23,6 +26,11 @@ public interface PaymentMapper {
     int markClosedIfCreated(@Param("paymentNo") String paymentNo);
 
     int markAbnormal(@Param("paymentNo") String paymentNo);
+
+    int markAbnormalWithTradeNo(@Param("paymentNo") String paymentNo,
+                                @Param("channelTradeNo") String channelTradeNo);
+
+    int markRefundedIfSuccess(@Param("paymentNo") String paymentNo);
 
     int closePendingByOrderId(@Param("orderId") Long orderId);
 }

@@ -8,6 +8,7 @@ public final class OrderStatus {
     public static final int SHIPPED = 2;
     public static final int COMPLETED = 3;
     public static final int CANCELLED = 4;
+    public static final int REFUNDED = 5;
 
     private OrderStatus() {
     }
@@ -22,6 +23,7 @@ public final class OrderStatus {
             case SHIPPED: return "已发货";
             case COMPLETED: return "已完成";
             case CANCELLED: return "已取消";
+            case REFUNDED: return "已退款";
             default: return "未知状态";
         }
     }
@@ -76,6 +78,11 @@ public final class OrderStatus {
 
     public static boolean isPending(Integer status) {
         return status != null && status == PENDING_PAYMENT;
+    }
+
+    /** 已付款且尚未退款的订单可以申请退款 */
+    public static boolean isRefundable(Integer status) {
+        return status != null && (status == PAID || status == SHIPPED || status == COMPLETED);
     }
 
     private static BusinessException conflict(String message) {
