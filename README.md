@@ -85,7 +85,7 @@ java -jar target\e-commerce-1.0-SNAPSHOT.jar
 | `APP_PAYMENT_EXPIRE_MINUTES` | `30` | 支付单有效期 |
 | `ALIPAY_GATEWAY` | 沙箱网关 | 支付宝网关地址 |
 | `ALIPAY_APP_ID` / `ALIPAY_PRIVATE_KEY` / `ALIPAY_PUBLIC_KEY` | 空 | 支付宝凭证；也可用 `*_PATH` 指向仓库外的密钥文件 |
-| `APP_DEMO_ADMIN_ENABLED` / `APP_DEMO_ADMIN_PASSWORD` | `true` / `Admin123456` | 本地演示管理员 |
+| `APP_DEMO_ADMIN_ENABLED` / `APP_DEMO_ADMIN_PASSWORD` | `true` / 无（创建管理员时必填） | 本地演示管理员 |
 
 ## 数据库与迁移
 
@@ -114,9 +114,9 @@ $env:APP_PAYMENT_RETURN_URL = "https://<公网可访问域名>/ecommerce/api/pay
 应用启动时若不存在 `admin`，会创建本地管理员：
 
 - 用户名：`admin`
-- 默认密码：`Admin123456`
+- 密码：由环境变量 `APP_DEMO_ADMIN_PASSWORD` 提供
 
-可通过 `APP_DEMO_ADMIN_PASSWORD` 覆盖，或用 `APP_DEMO_ADMIN_ENABLED=false` 关闭。公开注册始终创建普通用户，不能通过请求字段指定管理员角色。
+未设置该变量时不会创建管理员（仅打印警告），仓库中不存在默认口令。可用 `APP_DEMO_ADMIN_ENABLED=false` 关闭创建。公开注册始终创建普通用户，不能通过请求字段指定管理员角色。
 
 ## 测试
 
