@@ -720,6 +720,16 @@ body {
 }
 
 @media (max-width: 767.98px) {
+    .cart-row .row {
+        --bs-gutter-y: 0.5rem;
+    }
+
+    .cart-row .col-md-auto,
+    .cart-row .col-md-2 {
+        flex: 0 0 auto;
+        width: auto;
+    }
+
     .recipient-grid {
         grid-template-columns: 1fr;
         gap: 0.4rem;
@@ -751,5 +761,52 @@ body {
 
     .payment-actions .btn {
         width: 100%;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .order-items-table thead {
+        display: none;
+    }
+
+    .order-items-table,
+    .order-items-table tbody,
+    .order-items-table tr,
+    .order-items-table td {
+        display: block;
+        width: 100%;
+    }
+
+    .order-items-table tr {
+        padding: 0.45rem 0;
+        border-bottom: 1px solid var(--shop-border);
+    }
+
+    .order-items-table tr:last-child {
+        border-bottom: 0;
+    }
+
+    .order-items-table td {
+        padding: 0.1rem 0;
+        border: 0;
+    }
+
+    .order-items-table .order-item-name {
+        margin-bottom: 0.15rem;
+        font-weight: 600;
+    }
+
+    .order-items-table td[data-label] {
+        display: flex;
+        gap: 0.75rem;
+        align-items: baseline;
+        justify-content: space-between;
+        text-align: left !important;
+    }
+
+    .order-items-table td[data-label]::before {
+        content: attr(data-label);
+        color: var(--shop-muted);
+        font-weight: 400;
     }
 }
