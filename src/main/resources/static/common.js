@@ -269,6 +269,7 @@
         if (user && Number(user.role) === 1) {
             links.push({ key: 'admin-product', href: 'admin-product.html', text: '商品管理' });
             links.push({ key: 'admin-payment', href: 'admin-payment.html', text: '支付运营' });
+            links.push({ key: 'admin-refund', href: 'admin-refund.html', text: '售后工作台' });
             links.push({ key: 'admin-coupon', href: 'admin-coupon.html', text: '优惠券管理' });
         }
         links.forEach(function (item) {

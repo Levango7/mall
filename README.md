@@ -238,6 +238,13 @@ $env:DOUYIN_H5_APP_URL = "https://<已配置的 H5 域名>"
 
 异常支付单的典型来源：重复支付、已取消订单收到支付成功回调、金额不一致、订单状态冲突。对账汇总按支付时间与退款完成时间统计，渠道账单仍需以渠道后台为准。
 
+## 售后工作台
+
+管理员登录后可访问 `admin-refund.html`（导航栏“售后工作台”），按状态/类型/关键字筛选售后单，查看金额口径、商品明细、退货信息、凭证与操作时间线，并在页面内完成同意、拒绝、确认收货与渠道状态同步。
+
+- 列表数据来自 `GET /api/refund/list`，管理员响应额外包含 `buyerUsername`；详情同样返回该字段，买家调用时为空。
+- 拒绝原因必填，所有操作需二次确认；操作成功后列表、摘要与详情自动刷新，冲突或越权直接展示后端消息。
+
 ## 生产部署（Docker Compose + Nginx）
 
 仓库提供 [Dockerfile](Dockerfile)、[docker-compose.yml](docker-compose.yml)、[.env.example](.env.example) 与 [Nginx 模板](deploy/nginx/conf.d/ecommerce.conf)：
@@ -258,7 +265,7 @@ $env:DB_PASSWORD = "<你的本地口令>"
 mvn test
 ```
 
-测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；当前全量 146 项测试，覆盖：
+测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；当前全量 148 项测试，覆盖：
 
 - 未登录、普通用户和管理员的接口授权；
 - BCrypt、用户响应脱敏、重复用户名；
@@ -281,6 +288,7 @@ mvn test
 - 地址簿新增/编辑/删除/默认地址切换、归属校验与默认地址自动补位；
 - 明细退款试算/超数量/跨订单/模式冲突、7 天售后窗口、退货物流与确认收货、部分退款尾差、整单返券、库存回补与重复通知幂等；
 - 售后凭证上传/列表/删除、非本人拒绝、状态限制与文件清理，售后时间线覆盖申请/拒绝/审批/退货/收货/渠道结果及操作人；
+- 管理员售后工作台：买家用户名可见性、买家数据隔离、页面/导航/操作契约、筛选分页与审批收货同步操作；
 - 前端页面冒烟：商品搜索/分类/分页、商品详情/SKU、地址簿与结算选地址、管理端商品/SKU 配置、结算选券、订单分页/倒计时/改地址/再次购买/物流/明细售后与退货操作、售后凭证与进度入口、领券中心与券管理契约标记。
 
 微信/抖音测试使用临时 RSA 密钥、本地假 HTTP 网关和测试通知，不访问真实商户接口。由于当前没有商户资料，**尚未进行真实微信/抖音付款、退款或公网回调验证**。
@@ -360,8 +368,8 @@ HTTP 状态码：400 参数错误、401 未登录、403 无权限、404 资源�
 | POST | `/api/refund/{refundNo}/reject` | 管理员拒绝退款申请 |
 | POST | `/api/refund/{refundNo}/sync` | 管理员查询渠道退款结果（退款中补偿） |
 | POST | `/api/refund/{refundNo}/cancel` | 买家撤回待审批的退款申请 |
-| GET | `/api/refund/list` | 退款单列表；管理员可查看全部 |
-| GET | `/api/refund/detail?refundNo=` | 退款单详情 |
+| GET | `/api/refund/list` | 退款单列表；管理员可查看全部并返回 `buyerUsername` |
+| GET | `/api/refund/detail?refundNo=` | 退款单详情；管理员额外返回买家用户名 |
 | GET | `/api/refund/{refundNo}/audit-logs` | 售后操作时间线；买家仅限本人 |
 | POST | `/api/refund/{refundNo}/attachments` | 上传凭证（multipart 字段 `file`，仅待审批，最多 5 个） |
 | GET | `/api/refund/{refundNo}/attachments` | 查看凭证列表 |

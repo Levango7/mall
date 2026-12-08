@@ -283,6 +283,16 @@ body {
     color: #41464b;
 }
 
+.status-6 {
+    background-color: #ffe8cc;
+    color: #7a4a00;
+}
+
+.status-7 {
+    background-color: #e7d9ff;
+    color: #4b2a86;
+}
+
 .refund-info {
     border-top: 1px solid #e9ecef;
     padding: 0.75rem 1rem;

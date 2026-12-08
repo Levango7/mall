@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>售后工作台 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <style>
+        .refund-summary-card { height: 100%; }
+        .refund-summary-value { font-size: 1.5rem; font-weight: 600; }
+        .refund-table { font-size: 0.875rem; }
+        .refund-no, .refund-order-no { word-break: break-all; }
+        .refund-detail { border: 1px solid var(--bs-border-color); border-radius: 0.5rem; padding: 1rem; }
+    </style>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">售后工作台</h1>
+                <p class="text-muted mb-0">集中处理退款与退货申请，查看凭证和操作时间线。</p>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="refreshButton">刷新</button>
+                <a class="btn btn-outline-secondary btn-sm" href="order.html">返回订单</a>
+            </div>
+        </div>
+        <div id="pageMessage"></div>
+
+        <section class="row g-3 mb-3" id="summaryCards">
+            <div class="col-6 col-xl-3">
+                <div class="card refund-summary-card">
+                    <div class="card-body">
+                        <div class="text-muted small">待审批</div>
+                        <div class="refund-summary-value" id="summaryPending">—</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="card refund-summary-card">
+                    <div class="card-body">
+                        <div class="text-muted small">待买家退货</div>
+                        <div class="refund-summary-value" id="summaryWaitingReturn">—</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="card refund-summary-card">
+                    <div class="card-body">
+                        <div class="text-muted small">待商家收货</div>
+                        <div class="refund-summary-value" id="summaryWaitingReceipt">—</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="card refund-summary-card">
+                    <div class="card-body">
+                        <div class="text-muted small">退款中</div>
+                        <div class="refund-summary-value" id="summaryProcessing">—</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-body">
+                <form id="filterForm" class="row g-2 align-items-end">
+                    <div class="col-6 col-lg-2">
+                        <label class="form-label small mb-1" for="statusFilter">售后状态</label>
+                        <select class="form-select form-select-sm" id="statusFilter">
+                            <option value="">全部状态</option>
+                            <option value="0">待审批</option>
+                            <option value="1">退款中</option>
+                            <option value="2">退款成功</option>
+                            <option value="3">退款失败</option>
+                            <option value="4">已拒绝</option>
+                            <option value="5">已撤回</option>
+                            <option value="6">待买家退货</option>
+                            <option value="7">待商家收货</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-lg-2">
+                        <label class="form-label small mb-1" for="typeFilter">售后类型</label>
+                        <select class="form-select form-select-sm" id="typeFilter">
+                            <option value="">全部类型</option>
+                            <option value="1">仅退款</option>
+                            <option value="2">退货退款</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-lg-4">
+                        <label class="form-label small mb-1" for="keywordFilter">关键字</label>
+                        <input type="search" class="form-control form-control-sm" id="keywordFilter"
+                               maxlength="64" placeholder="退款单号 / 订单号 / 买家用户名">
+                    </div>
+                    <div class="col-12 col-lg-4 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary btn-sm" id="queryButton">查询</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="resetButton">重置</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <span class="fw-semibold">售后单</span>
+                <span class="text-muted small" id="listHint"></span>
+            </div>
+            <div class="card-body p-0" id="refundList">
+                <div class="loading-state">正在加载售后单...</div>
+            </div>
+        </section>
+
+        <nav class="d-flex justify-content-between align-items-center mb-3" id="refundPager" hidden>
+            <span class="text-muted small" id="pagerHint"></span>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="prevPageButton">上一页</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="nextPageButton">下一页</button>
+            </div>
+        </nav>
+
+        <section class="refund-detail" id="detailPanel" hidden>
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <h2 class="h5 mb-0">售后单详情</h2>
+                <button type="button" class="btn-close" id="closeDetail" aria-label="关闭详情"></button>
+            </div>
+            <div id="detailBody"></div>
+        </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const PAGE_SIZE = 10;
+            const STATUS_PENDING = 0;
+            const STATUS_PROCESSING = 1;
+            const STATUS_WAITING_RETURN = 6;
+            const STATUS_WAITING_RECEIPT = 7;
+
+            const filterForm = document.getElementById('filterForm');
+            const statusFilter = document.getElementById('statusFilter');
+            const typeFilter = document.getElementById('typeFilter');
+            const keywordFilter = document.getElementById('keywordFilter');
+            const refundList = document.getElementById('refundList');
+            const listHint = document.getElementById('listHint');
+            const refundPager = document.getElementById('refundPager');
+            const pagerHint = document.getElementById('pagerHint');
+            const prevPageButton = document.getElementById('prevPageButton');
+            const nextPageButton = document.getElementById('nextPageButton');
+            const detailPanel = document.getElementById('detailPanel');
+            const detailBody = document.getElementById('detailBody');
+            const summaryPending = document.getElementById('summaryPending');
+            const summaryWaitingReturn = document.getElementById('summaryWaitingReturn');
+            const summaryWaitingReceipt = document.getElementById('summaryWaitingReceipt');
+            const summaryProcessing = document.getElementById('summaryProcessing');
+
+            let currentUser = null;
+            let allRefunds = [];
+            let filteredRefunds = [];
+            let currentPage = 1;
+            let currentDetail = null;
+            let submitting = false;
+
+            async function initialize() {
+                try {
+                    currentUser = await Shop.requireUser('admin-refund');
+                    if (Number(currentUser.role) !== 1) {
+                        Shop.showMessage('只有管理员可以访问售后工作台', 'danger', '#pageMessage');
+                        Shop.clear(refundList);
+                        refundList.appendChild(Shop.el('div', 'empty-state', '无权限查看售后数据'));
+                        listHint.textContent = '';
+                        return;
+                    }
+                    await loadRefunds();
+                } catch (error) {
+                    if (error.status !== 401 && !error.redirected) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            async function loadRefunds() {
+                Shop.clear(refundList);
+                refundList.appendChild(Shop.el('div', 'loading-state', '正在加载售后单...'));
+                listHint.textContent = '';
+                refundPager.hidden = true;
+                try {
+                    const data = await Shop.api('/refund/list');
+                    allRefunds = Array.isArray(data) ? data : [];
+                    renderSummary();
+                    applyFilters();
+                } catch (error) {
+                    if (error.status === 401) {
+                        return;
+                    }
+                    Shop.reportError(error, '#pageMessage');
+                    Shop.clear(refundList);
+                    refundList.appendChild(Shop.el('div', 'empty-state', '售后单加载失败'));
+                }
+            }
+
+            function renderSummary() {
+                summaryPending.textContent = String(countByStatus(STATUS_PENDING));
+                summaryWaitingReturn.textContent = String(countByStatus(STATUS_WAITING_RETURN));
+                summaryWaitingReceipt.textContent = String(countByStatus(STATUS_WAITING_RECEIPT));
+                summaryProcessing.textContent = String(countByStatus(STATUS_PROCESSING));
+            }
+
+            function countByStatus(status) {
+                return allRefunds.filter(function (refund) {
+                    return Number(refund.status) === status;
+                }).length;
+            }
+
+            function applyFilters() {
+                const status = statusFilter.value === '' ? null : Number(statusFilter.value);
+                const type = typeFilter.value === '' ? null : Number(typeFilter.value);
+                const keyword = keywordFilter.value.trim().toLowerCase();
+                filteredRefunds = allRefunds.filter(function (refund) {
+                    if (status !== null && Number(refund.status) !== status) {
+                        return false;
+                    }
+                    if (type !== null && Number(refund.refundType) !== type) {
+                        return false;
+                    }
+                    if (keyword) {
+                        const haystack = [refund.refundNo, refund.orderNo, refund.buyerUsername]
+                            .filter(Boolean).join(' ').toLowerCase();
+                        if (haystack.indexOf(keyword) === -1) {
+                            return false;
+                        }
+                    }
+                    return true;
+                });
+                currentPage = 1;
+                renderList();
+            }
+
+            function renderList() {
+                Shop.clear(refundList);
+                if (filteredRefunds.length === 0) {
+                    refundList.appendChild(Shop.el('div', 'empty-state',
+                        allRefunds.length === 0 ? '暂无售后单' : '没有符合筛选条件的售后单'));
+                    listHint.textContent = '共 0 条';
+                    refundPager.hidden = true;
+                    return;
+                }
+                const totalPages = Math.max(1, Math.ceil(filteredRefunds.length / PAGE_SIZE));
+                if (currentPage > totalPages) {
+                    currentPage = totalPages;
+                }
+                const start = (currentPage - 1) * PAGE_SIZE;
+                const rows = filteredRefunds.slice(start, start + PAGE_SIZE);
+
+                const wrapper = Shop.el('div', 'table-responsive');
+                const table = Shop.el('table', 'table table-hover align-middle mb-0 refund-table');
+                const thead = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                ['退款单号 / 订单号', '买家', '类型', '退款金额', '状态', '申请时间', '']
+                    .forEach(function (label) {
+                        headRow.appendChild(Shop.el('th', label === '' ? 'text-end' : null, label));
+                    });
+                thead.appendChild(headRow);
+                table.appendChild(thead);
+                const tbody = document.createElement('tbody');
+                rows.forEach(function (refund) {
+                    tbody.appendChild(createRefundRow(refund));
+                });
+                table.appendChild(tbody);
+                wrapper.appendChild(table);
+                refundList.appendChild(wrapper);
+
+                listHint.textContent = '共 ' + filteredRefunds.length + ' 条，第 '
+                    + currentPage + ' / ' + totalPages + ' 页';
+                refundPager.hidden = false;
+                pagerHint.textContent = '第 ' + currentPage + ' / ' + totalPages + ' 页';
+                prevPageButton.disabled = currentPage <= 1;
+                nextPageButton.disabled = currentPage >= totalPages;
+            }
+
+            function createRefundRow(refund) {
+                const row = document.createElement('tr');
+                const noCell = document.createElement('td');
+                noCell.appendChild(Shop.el('div', 'fw-semibold refund-no', refund.refundNo || '—'));
+                noCell.appendChild(Shop.el('div', 'text-muted small refund-order-no', refund.orderNo || ''));
+                row.appendChild(noCell);
+                row.appendChild(Shop.el('td', null, refund.buyerUsername || '—'));
+                row.appendChild(Shop.el('td', null, refund.refundTypeText || '—'));
+                row.appendChild(Shop.el('td', 'text-nowrap', formatMoney(refund.amount)));
+                const statusCell = document.createElement('td');
+                statusCell.appendChild(Shop.el('span',
+                    'status-badge status-' + statusClass(refund.status),
+                    refund.statusText || '未知状态'));
+                row.appendChild(statusCell);
+                row.appendChild(Shop.el('td', 'text-nowrap', Shop.formatDate(refund.applyTime)));
+                const actionCell = document.createElement('td');
+                actionCell.className = 'text-end';
+                const viewButton = Shop.el('button', 'btn btn-outline-primary btn-sm', '查看');
+                viewButton.type = 'button';
+                viewButton.addEventListener('click', function () {
+                    openDetail(refund);
+                });
+                actionCell.appendChild(viewButton);
+                row.appendChild(actionCell);
+                return row;
+            }
+
+            function statusClass(status) {
+                const value = Number(status);
+                return value >= 0 && value <= 7 ? String(value) : 'unknown';
+            }
+
+            function formatMoney(value) {
+                if (value === null || value === undefined || value === '') {
+                    return '—';
+                }
+                return '¥' + Number(value).toFixed(2);
+            }
+
+            async function openDetail(refund) {
+                detailPanel.hidden = false;
+                Shop.clear(detailBody);
+                detailBody.appendChild(Shop.el('div', 'loading-state', '正在加载售后详情...'));
+                detailPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                const refundNo = refund.refundNo;
+                try {
+                    const results = await Promise.all([
+                        Shop.api('/refund/detail', { params: { refundNo: refundNo } }),
+                        Shop.api('/refund/' + encodeURIComponent(refundNo) + '/attachments'),
+                        Shop.api('/refund/' + encodeURIComponent(refundNo) + '/audit-logs'),
+                        refund.orderId
+                            ? Shop.api('/order/detail/' + refund.orderId).catch(function () { return null; })
+                            : Promise.resolve(null)
+                    ]);
+                    const detail = results[0] || refund;
+                    const attachments = Array.isArray(results[1]) ? results[1] : [];
+                    const auditLogs = Array.isArray(results[2]) ? results[2] : [];
+                    currentDetail = detail;
+                    renderDetail(detail, attachments, auditLogs, results[3]);
+                } catch (error) {
+                    Shop.clear(detailBody);
+                    detailBody.appendChild(Shop.el('div', 'empty-state', '售后详情加载失败'));
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            function renderDetail(detail, attachments, auditLogs, order) {
+                Shop.clear(detailBody);
+
+                const header = Shop.el('div', 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-3');
+                const title = Shop.el('div', 'd-flex align-items-center gap-2');
+                title.appendChild(Shop.el('span', 'fw-semibold refund-no', detail.refundNo || '—'));
+                title.appendChild(statusBadge(detail.status, detail.statusText));
+                header.appendChild(title);
+                header.appendChild(Shop.el('span', 'text-muted small',
+                    '申请于 ' + (Shop.formatDate(detail.applyTime) || '—')));
+                detailBody.appendChild(header);
+
+                const row = Shop.el('div', 'row g-3');
+                row.appendChild(createInfoCard('基础信息', 'col-12 col-xl-6', [
+                    ['退款单号', detail.refundNo],
+                    ['订单号', detail.orderNo],
+                    ['支付单号', detail.paymentNo],
+                    ['买家', detail.buyerUsername],
+                    ['售后类型', detail.refundTypeText],
+                    ['当前状态', detail.statusText],
+                    ['申请时间', Shop.formatDate(detail.applyTime)],
+                    ['完成时间', Shop.formatDate(detail.finishTime)],
+                    ['退款渠道', detail.provider],
+                    ['渠道退款单号', detail.channelRefundNo],
+                    ['申请原因', detail.reason, true],
+                    ['审核备注', detail.auditRemark, true]
+                ]));
+                row.appendChild(createInfoCard('金额信息', 'col-12 col-xl-6', [
+                    ['支付金额', formatMoney(detail.paymentAmount)],
+                    ['本单退款金额', formatMoney(detail.amount)],
+                    ['累计已退', formatMoney(detail.refundedAmount)],
+                    ['在途占用', formatMoney(detail.reservedAmount)],
+                    ['剩余可退', formatMoney(detail.remainingAmount)]
+                ]));
+                row.appendChild(createItemsSection(detail, order));
+                row.appendChild(createReturnSection(detail));
+                row.appendChild(createAttachmentSection(attachments));
+                row.appendChild(createTimelineSection(auditLogs));
+                row.appendChild(createActionSection(detail));
+                detailBody.appendChild(row);
+            }
+
+            function createActionSection(detail) {
+                const col = Shop.el('div', 'col-12');
+                const card = Shop.el('div', 'card');
+                card.appendChild(Shop.el('div', 'card-header fw-semibold', '处理操作'));
+                const body = Shop.el('div', 'card-body');
+
+                const buttonRow = Shop.el('div', 'd-flex flex-wrap gap-2 align-items-center');
+                const confirmPanel = Shop.el('div', 'border rounded p-3 mt-3');
+                confirmPanel.hidden = true;
+                const confirmText = Shop.el('div', 'alert alert-warning py-2 mb-2');
+                const remarkInput = document.createElement('textarea');
+                remarkInput.className = 'form-control form-control-sm mb-2';
+                remarkInput.rows = 2;
+                remarkInput.maxLength = 200;
+                remarkInput.placeholder = '拒绝原因（必填，最多 200 字）';
+                remarkInput.hidden = true;
+                const confirmRow = Shop.el('div', 'd-flex flex-wrap gap-2');
+                const executeButton = Shop.el('button', 'btn btn-sm btn-danger refund-action-button', '确认执行');
+                executeButton.type = 'button';
+                const cancelButton = Shop.el('button', 'btn btn-sm btn-outline-secondary', '取消');
+                cancelButton.type = 'button';
+
+                let pending = null;
+
+                function prepare(action, label, requiresRemark) {
+                    pending = { action: action, requiresRemark: requiresRemark };
+                    confirmText.textContent = label;
+                    remarkInput.value = '';
+                    remarkInput.hidden = !requiresRemark;
+                    confirmPanel.hidden = false;
+                    if (requiresRemark) {
+                        remarkInput.focus();
+                    }
+                }
+
+                function reset() {
+                    pending = null;
+                    confirmPanel.hidden = true;
+                    remarkInput.value = '';
+                }
+
+                function addButton(label, className, action, confirmLabel, requiresRemark) {
+                    const button = Shop.el('button', 'btn btn-sm refund-action-button ' + className, label);
+                    button.type = 'button';
+                    button.addEventListener('click', function () {
+                        prepare(action, confirmLabel, requiresRemark);
+                    });
+                    buttonRow.appendChild(button);
+                }
+
+                const status = Number(detail.status);
+                if (status === 0) {
+                    addButton('同意售后', 'btn-success', 'approve', '确认同意该售后申请？', false);
+                    addButton('拒绝', 'btn-outline-danger', 'reject', '确认拒绝该售后申请？', true);
+                    buttonRow.appendChild(Shop.el('span', 'text-muted small',
+                        '同意后按售后类型进入退款中或待买家退货；拒绝需填写原因。'));
+                } else if (status === 7) {
+                    addButton('确认收货', 'btn-success', 'confirm-receipt', '确认已收到买家退回的商品？', false);
+                    buttonRow.appendChild(Shop.el('span', 'text-muted small',
+                        '确认后进入退款中并发起渠道退款。'));
+                } else if (status === 1) {
+                    addButton('同步渠道状态', 'btn-outline-primary', 'sync', '确认同步渠道退款状态？', false);
+                    buttonRow.appendChild(Shop.el('span', 'text-muted small',
+                        '用于渠道结果超时未回调时手动同步。'));
+                } else {
+                    buttonRow.appendChild(Shop.el('span', 'text-muted', '当前状态下无可执行操作。'));
+                }
+
+                executeButton.addEventListener('click', function () {
+                    if (!pending || submitting) {
+                        return;
+                    }
+                    let remark = null;
+                    if (pending.requiresRemark) {
+                        remark = remarkInput.value.trim();
+                        if (!remark) {
+                            Shop.showMessage('拒绝原因不能为空', 'warning', '#pageMessage');
+                            remarkInput.focus();
+                            return;
+                        }
+                    }
+                    submitAction(detail, pending.action, remark);
+                });
+                cancelButton.addEventListener('click', reset);
+
+                confirmRow.appendChild(executeButton);
+                confirmRow.appendChild(cancelButton);
+                confirmPanel.appendChild(confirmText);
+                confirmPanel.appendChild(remarkInput);
+                confirmPanel.appendChild(confirmRow);
+
+                body.appendChild(buttonRow);
+                body.appendChild(confirmPanel);
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            async function submitAction(detail, action, remark) {
+                if (submitting) {
+                    return;
+                }
+                submitting = true;
+                setActionsBusy(true);
+                try {
+                    const options = { method: 'POST' };
+                    if (remark) {
+                        options.data = { remark: remark };
+                    }
+                    const updated = await Shop.api(
+                        '/refund/' + encodeURIComponent(detail.refundNo) + '/' + action, options);
+                    Shop.showMessage(actionSuccessText(action), 'success', '#pageMessage');
+                    await loadRefunds();
+                    currentDetail = updated && updated.refundNo ? updated : detail;
+                    await openDetail(currentDetail);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    submitting = false;
+                    setActionsBusy(false);
+                }
+            }
+
+            function setActionsBusy(busy) {
+                detailBody.querySelectorAll('.refund-action-button').forEach(function (button) {
+                    button.disabled = busy;
+                });
+            }
+
+            function actionSuccessText(action) {
+                switch (action) {
+                    case 'approve': return '售后申请已同意';
+                    case 'reject': return '售后申请已拒绝';
+                    case 'confirm-receipt': return '已确认收货，退款处理中';
+                    case 'sync': return '渠道退款状态已同步';
+                    default: return '操作成功';
+                }
+            }
+
+            function createInfoCard(title, colClass, fields) {
+                const col = Shop.el('div', colClass);
+                const card = Shop.el('div', 'card h-100');
+                card.appendChild(Shop.el('div', 'card-header fw-semibold', title));
+                const body = Shop.el('div', 'card-body');
+                const grid = Shop.el('div', 'row g-3');
+                fields.forEach(function (field) {
+                    appendDetailField(grid, field[0], field[1], field[2]);
+                });
+                body.appendChild(grid);
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            function createItemsSection(detail, order) {
+                const col = Shop.el('div', 'col-12');
+                const card = Shop.el('div', 'card');
+                card.appendChild(Shop.el('div', 'card-header fw-semibold', '商品明细'));
+                const body = Shop.el('div', 'card-body p-0');
+                const items = Array.isArray(detail.items) ? detail.items : [];
+                if (!items.length) {
+                    body.appendChild(Shop.el('div', 'empty-state', detail.itemized
+                        ? '暂无商品明细' : '金额退款，无商品明细'));
+                    card.appendChild(body);
+                    col.appendChild(card);
+                    return col;
+                }
+                const orderItems = {};
+                if (order && Array.isArray(order.items)) {
+                    order.items.forEach(function (item) {
+                        orderItems[item.id] = item;
+                    });
+                }
+                const wrapper = Shop.el('div', 'table-responsive');
+                const table = Shop.el('table', 'table table-sm align-middle mb-0 refund-table');
+                const thead = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                ['商品', '数量', '原价小计', '优惠', '实退'].forEach(function (label, index) {
+                    headRow.appendChild(Shop.el('th', index === 0 ? null : 'text-end', label));
+                });
+                thead.appendChild(headRow);
+                table.appendChild(thead);
+                const tbody = document.createElement('tbody');
+                items.forEach(function (item) {
+                    const info = orderItems[item.orderItemId] || null;
+                    const tr = document.createElement('tr');
+                    const nameCell = document.createElement('td');
+                    nameCell.appendChild(Shop.el('span', null,
+                        info ? info.productName : '#' + item.orderItemId));
+                    if (info && (info.skuSpec || info.skuName)) {
+                        nameCell.appendChild(Shop.el('div', 'text-muted small',
+                            info.skuSpec || info.skuName));
+                    }
+                    tr.appendChild(nameCell);
+                    tr.appendChild(Shop.el('td', 'text-end',
+                        item.quantity === null || item.quantity === undefined ? '—' : String(item.quantity)));
+                    tr.appendChild(Shop.el('td', 'text-end', formatMoney(item.grossAmount)));
+                    tr.appendChild(Shop.el('td', 'text-end', formatMoney(item.discountAmount)));
+                    tr.appendChild(Shop.el('td', 'text-end fw-semibold', formatMoney(item.refundAmount)));
+                    tbody.appendChild(tr);
+                });
+                table.appendChild(tbody);
+                wrapper.appendChild(table);
+                body.appendChild(wrapper);
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            function createReturnSection(detail) {
+                const col = Shop.el('div', 'col-12');
+                const card = Shop.el('div', 'card');
+                card.appendChild(Shop.el('div', 'card-header fw-semibold', '退货信息'));
+                const body = Shop.el('div', 'card-body');
+                const hasReturn = Number(detail.refundType) === 2 || !!detail.returnAddress
+                    || !!detail.returnShippingNo;
+                if (!hasReturn) {
+                    body.appendChild(Shop.el('div', 'text-muted', '仅退款售后，无需退货'));
+                } else {
+                    const grid = Shop.el('div', 'row g-3');
+                    appendDetailField(grid, '退货收件人', detail.returnRecipientName);
+                    appendDetailField(grid, '联系电话', detail.returnPhone);
+                    appendDetailField(grid, '退货地址', detail.returnAddress, true);
+                    appendDetailField(grid, '物流公司', detail.returnShippingCompany);
+                    appendDetailField(grid, '物流单号', detail.returnShippingNo);
+                    appendDetailField(grid, '寄回时间', Shop.formatDate(detail.returnShipTime));
+                    appendDetailField(grid, '收货时间', Shop.formatDate(detail.returnReceiveTime));
+                    body.appendChild(grid);
+                }
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            function createAttachmentSection(attachments) {
+                const col = Shop.el('div', 'col-12 col-xl-6');
+                const card = Shop.el('div', 'card h-100');
+                card.appendChild(Shop.el('div', 'card-header fw-semibold', '凭证（' + attachments.length + '）'));
+                const body = Shop.el('div', 'card-body');
+                if (!attachments.length) {
+                    body.appendChild(Shop.el('div', 'text-muted', '暂无凭证'));
+                } else {
+                    attachments.forEach(function (file) {
+                        const line = Shop.el('div', 'refund-attachment-line');
+                        const link = Shop.el('a', 'refund-attachment-link', file.fileName || '凭证文件');
+                        link.href = Shop.assetUrl(file.fileUrl);
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        line.appendChild(link);
+                        line.appendChild(Shop.el('div', 'text-muted small',
+                            [formatFileSize(file.fileSize), file.uploaderRoleText,
+                                Shop.formatDate(file.createTime)].filter(Boolean).join(' · ')));
+                        body.appendChild(line);
+                    });
+                }
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            function createTimelineSection(auditLogs) {
+                const col = Shop.el('div', 'col-12 col-xl-6');
+                const card = Shop.el('div', 'card h-100');
+                card.appendChild(Shop.el('div', 'card-header fw-semibold', '操作时间线（' + auditLogs.length + '）'));
+                const body = Shop.el('div', 'card-body');
+                if (!auditLogs.length) {
+                    body.appendChild(Shop.el('div', 'text-muted', '暂无操作记录'));
+                } else {
+                    auditLogs.forEach(function (log) {
+                        const line = Shop.el('div', 'refund-timeline-line');
+                        line.appendChild(Shop.el('div', 'text-muted small',
+                            [Shop.formatDate(log.createTime), log.operatorRoleText]
+                                .filter(Boolean).join(' · ')));
+                        const transition = log.toStatusText
+                            ? log.actionText + '（' + (log.fromStatusText || '—') + ' → ' + log.toStatusText + '）'
+                            : log.actionText;
+                        line.appendChild(Shop.el('div', null, transition || '—'));
+                        if (log.remark) {
+                            line.appendChild(Shop.el('div', 'text-muted small', log.remark));
+                        }
+                        body.appendChild(line);
+                    });
+                }
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            function statusBadge(status, text) {
+                return Shop.el('span', 'status-badge status-' + statusClass(status),
+                    text || '未知状态');
+            }
+
+            function formatFileSize(value) {
+                const size = Number(value);
+                if (!Number.isFinite(size) || size < 0) {
+                    return '';
+                }
+                if (size < 1024) {
+                    return size + ' B';
+                }
+                if (size < 1024 * 1024) {
+                    return (size / 1024).toFixed(1) + ' KB';
+                }
+                return (size / (1024 * 1024)).toFixed(1) + ' MB';
+            }
+
+            function appendDetailField(container, label, value, fullWidth) {
+                const col = Shop.el('div', fullWidth ? 'col-12' : 'col-12 col-md-6');
+                col.appendChild(Shop.el('div', 'text-muted small', label));
+                const display = value === null || value === undefined || value === '' ? '—' : value;
+                col.appendChild(Shop.el('div', display === '—' ? 'text-muted' : null, display));
+                container.appendChild(col);
+            }
+
+            filterForm.addEventListener('submit', function (event) {
+                event.preventDefault();
+                applyFilters();
+            });
+            document.getElementById('resetButton').addEventListener('click', function () {
+                filterForm.reset();
+                applyFilters();
+            });
+            document.getElementById('refreshButton').addEventListener('click', function () {
+                loadRefunds();
+            });
+            document.getElementById('closeDetail').addEventListener('click', function () {
+                detailPanel.hidden = true;
+                Shop.clear(detailBody);
+            });
+            prevPageButton.addEventListener('click', function () {
+                if (currentPage > 1) {
+                    currentPage -= 1;
+                    renderList();
+                }
+            });
+            nextPageButton.addEventListener('click', function () {
+                const totalPages = Math.max(1, Math.ceil(filteredRefunds.length / PAGE_SIZE));
+                if (currentPage < totalPages) {
+                    currentPage += 1;
+                    renderList();
+                }
+            });
+
+            initialize();
+        })();
+    </script>
+</body>
+</html>

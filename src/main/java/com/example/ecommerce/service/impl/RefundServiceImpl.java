@@ -20,6 +20,7 @@ import com.example.ecommerce.entity.Payment;
 import com.example.ecommerce.entity.Refund;
 import com.example.ecommerce.entity.RefundAuditLog;
 import com.example.ecommerce.entity.RefundItem;
+import com.example.ecommerce.entity.User;
 import com.example.ecommerce.mapper.OrderItemMapper;
 import com.example.ecommerce.mapper.RefundAuditLogMapper;
 import com.example.ecommerce.mapper.RefundItemMapper;
@@ -28,6 +29,7 @@ import com.example.ecommerce.mapper.PaymentMapper;
 import com.example.ecommerce.mapper.ProductMapper;
 import com.example.ecommerce.mapper.ProductSkuMapper;
 import com.example.ecommerce.mapper.RefundMapper;
+import com.example.ecommerce.mapper.UserMapper;
 import com.example.ecommerce.service.CouponService;
 import com.example.ecommerce.payment.ChannelNotification;
 import com.example.ecommerce.payment.PaymentGateway;
@@ -73,6 +75,7 @@ public class RefundServiceImpl implements RefundService {
     private final PaymentMapper paymentMapper;
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
+    private final UserMapper userMapper;
     private final ProductMapper productMapper;
     private final ProductSkuMapper productSkuMapper;
     private final CouponService couponService;
@@ -87,6 +90,7 @@ public class RefundServiceImpl implements RefundService {
                              RefundAuditLogMapper refundAuditLogMapper,
                              PaymentMapper paymentMapper,
                              OrderMapper orderMapper, OrderItemMapper orderItemMapper,
+                             UserMapper userMapper,
                              ProductMapper productMapper, ProductSkuMapper productSkuMapper,
                              CouponService couponService,
                              PaymentGatewayRegistry gatewayRegistry,
@@ -101,6 +105,7 @@ public class RefundServiceImpl implements RefundService {
         this.paymentMapper = paymentMapper;
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
+        this.userMapper = userMapper;
         this.productMapper = productMapper;
         this.productSkuMapper = productSkuMapper;
         this.couponService = couponService;
@@ -544,7 +549,7 @@ public class RefundServiceImpl implements RefundService {
     @Override
     public List<RefundView> list(Long userId, boolean admin) {
         List<Refund> refunds = admin ? refundMapper.findAll() : refundMapper.findByUserId(userId);
-        return refunds.stream().map(this::toView).collect(Collectors.toList());
+        return refunds.stream().map(refund -> toView(refund, admin)).collect(Collectors.toList());
     }
 
     @Override
@@ -553,7 +558,7 @@ public class RefundServiceImpl implements RefundService {
         if (refund == null || (!admin && !refund.getUserId().equals(userId))) {
             throw BusinessException.notFound("退款单不存在或无权访问");
         }
-        return toView(refund);
+        return toView(refund, admin);
     }
 
     @Override
@@ -576,6 +581,10 @@ public class RefundServiceImpl implements RefundService {
     }
 
     private RefundView toView(Refund refund) {
+        return toView(refund, false);
+    }
+
+    private RefundView toView(Refund refund, boolean includeBuyer) {
         Order order = orderMapper.findById(refund.getOrderId());
         Payment payment = paymentMapper.findByPaymentNo(refund.getPaymentNo());
         BigDecimal success = money(refundMapper.sumSuccessAmountByPaymentId(refund.getPaymentId()));
@@ -584,6 +593,10 @@ public class RefundServiceImpl implements RefundService {
         if (Boolean.TRUE.equals(refund.getItemized())) {
             view.setItems(refundItemMapper.findByRefundId(refund.getId()).stream()
                     .map(RefundItemView::from).collect(Collectors.toList()));
+        }
+        if (includeBuyer) {
+            User buyer = userMapper.findById(refund.getUserId());
+            view.setBuyerUsername(buyer == null ? null : buyer.getUsername());
         }
         return view;
     }

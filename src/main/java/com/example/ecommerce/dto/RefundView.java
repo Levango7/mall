@@ -13,6 +13,7 @@ public class RefundView {
     private String refundNo;
     private Long orderId;
     private String orderNo;
+    private String buyerUsername;
     private String paymentNo;
     private BigDecimal amount;
     private BigDecimal paymentAmount;
@@ -76,6 +77,8 @@ public class RefundView {
     public String getRefundNo() { return refundNo; }
     public Long getOrderId() { return orderId; }
     public String getOrderNo() { return orderNo; }
+    public String getBuyerUsername() { return buyerUsername; }
+    public void setBuyerUsername(String buyerUsername) { this.buyerUsername = buyerUsername; }
     public String getPaymentNo() { return paymentNo; }
     public BigDecimal getAmount() { return amount; }
     public BigDecimal getPaymentAmount() { return paymentAmount; }

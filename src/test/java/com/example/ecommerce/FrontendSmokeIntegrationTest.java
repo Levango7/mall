@@ -87,6 +87,20 @@ class FrontendSmokeIntegrationTest {
         assertThat(getUtf8("/common.js")).contains("assetUrl");
     }
 
+    @Test
+    void adminRefundWorkbenchPageAndNavEntryAreServed() throws Exception {
+        String page = getUtf8("/admin-refund.html");
+        assertThat(page).contains("售后工作台", "requireUser('admin-refund')",
+                "只有管理员可以访问售后工作台", "filterForm", "refundList", "detailPanel",
+                "summaryPending", "summaryWaitingReturn", "summaryWaitingReceipt", "summaryProcessing",
+                "/refund/list", "PAGE_SIZE", "applyFilters", "renderSummary", "statusClass",
+                "没有符合筛选条件的售后单", "/audit-logs", "/attachments", "/order/detail/",
+                "renderDetail", "商品明细", "退货信息", "操作时间线",
+                "createActionSection", "submitAction", "'approve'", "'reject'", "'confirm-receipt'",
+                "'sync'", "/refund/' + encodeURIComponent", "同步渠道状态", "拒绝原因不能为空", "确认执行");
+        assertThat(getUtf8("/common.js")).contains("admin-refund.html", "售后工作台");
+    }
+
     private String getUtf8(String path) throws Exception {
         return mockMvc.perform(get(path))
                 .andExpect(status().isOk())

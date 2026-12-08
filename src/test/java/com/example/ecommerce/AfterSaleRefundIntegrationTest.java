@@ -544,6 +544,40 @@ class AfterSaleRefundIntegrationTest {
                 .andExpect(jsonPath("$.code").value("REFUND_IN_PROGRESS"));
     }
 
+    @Test
+    void adminListAndDetailExposeBuyerUsernameOnlyToAdmin() throws Exception {
+        User buyer = createUser("aftersale-buyer-info");
+        User other = createUser("aftersale-other-buyer");
+        User admin = createAdmin("aftersale-admin-info");
+        MockHttpSession buyerSession = sessionFor(buyer);
+        long orderId = createPaidOrder(buyer.getId(), 1, null);
+        String refundNo = apply(buyerSession, applyPayload(orderId, 1,
+                Collections.singletonList(item(orderItemId(orderId), 1)), "买家信息断言"));
+
+        // 管理员列表与详情返回退款所属买家用户名
+        mockMvc.perform(get("/api/refund/list").session(sessionFor(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].refundNo").value(refundNo))
+                .andExpect(jsonPath("$.data[0].buyerUsername").value(buyer.getUsername()));
+        mockMvc.perform(get("/api/refund/detail").param("refundNo", refundNo).session(sessionFor(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.buyerUsername").value(buyer.getUsername()));
+
+        // 买家调用不下发买家用户名，且只能看到自己的售后单
+        mockMvc.perform(get("/api/refund/list").session(buyerSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].buyerUsername").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(get("/api/refund/detail").param("refundNo", refundNo).session(buyerSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.buyerUsername").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(get("/api/refund/list").session(sessionFor(other)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+        mockMvc.perform(get("/api/refund/detail").param("refundNo", refundNo).session(sessionFor(other)))
+                .andExpect(status().isNotFound());
+    }
+
     private long createPaidOrder(long userId, int quantity, String idempotencySuffix) throws Exception {
         String suffix = idempotencySuffix == null ? String.valueOf(System.nanoTime()) : idempotencySuffix;
         String orderNo = "ORDTEST" + System.nanoTime();
