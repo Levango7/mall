@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>售后工单 - 青屿商城</title>
+    <link rel="icon" type="image/svg+xml" href="brand/hean-favicon.svg">
+    <link rel="apple-touch-icon" href="brand/hean-icon-192.png">
+    <link rel="stylesheet" href="vendor/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <style>
+        .ticket-table { font-size: 0.875rem; }
+        .ticket-no, .ticket-order-no { word-break: break-all; }
+        .ticket-detail { border: 1px solid var(--bs-border-color); border-radius: 0.5rem; padding: 1rem; }
+    </style>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">售后工单</h1>
+                <p class="text-muted mb-0">处理买家的换货与维修申请，跟踪处理进度与平台介入。</p>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="refreshButton">刷新</button>
+                <a class="btn btn-outline-secondary btn-sm" href="order.html">返回订单</a>
+            </div>
+        </div>
+        <div id="pageMessage"></div>
+
+        <section class="card mb-3">
+            <div class="card-body">
+                <form id="filterForm" class="row g-2 align-items-end">
+                    <div class="col-6 col-lg-2">
+                        <label class="form-label small mb-1" for="statusFilter">工单状态</label>
+                        <select class="form-select form-select-sm" id="statusFilter">
+                            <option value="">全部状态</option>
+                            <option value="0">待处理</option>
+                            <option value="1">已同意</option>
+                            <option value="2">已拒绝</option>
+                            <option value="3">已完成</option>
+                            <option value="4">已取消</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-lg-2">
+                        <label class="form-label small mb-1" for="typeFilter">售后类型</label>
+                        <select class="form-select form-select-sm" id="typeFilter">
+                            <option value="">全部类型</option>
+                            <option value="3">换货</option>
+                            <option value="4">维修</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-lg-4">
+                        <label class="form-label small mb-1" for="keywordFilter">关键字</label>
+                        <input type="search" class="form-control form-control-sm" id="keywordFilter"
+                               maxlength="64" placeholder="工单号 / 订单号 / 买家用户名 / 商品名称">
+                    </div>
+                    <div class="col-12 col-lg-4 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary btn-sm" id="queryButton">查询</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="resetButton">重置</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <span class="fw-semibold">工单列表</span>
+                <span class="text-muted small" id="listHint"></span>
+            </div>
+            <div class="card-body p-0" id="ticketList">
+                <div class="loading-state">正在加载售后工单...</div>
+            </div>
+        </section>
+
+        <nav class="d-flex justify-content-between align-items-center mb-3" id="ticketPager" hidden>
+            <span class="text-muted small" id="pagerHint"></span>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="prevPageButton">上一页</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="nextPageButton">下一页</button>
+            </div>
+        </nav>
+
+        <section class="ticket-detail" id="detailPanel" hidden>
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <h2 class="h5 mb-0">工单详情</h2>
+                <button type="button" class="btn-close" id="closeDetail" aria-label="关闭详情"></button>
+            </div>
+            <div id="detailBody"></div>
+        </section>
+    </main>
+
+    <script src="vendor/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const PAGE_SIZE = 10;
+
+            const filterForm = document.getElementById('filterForm');
+            const statusFilter = document.getElementById('statusFilter');
+            const typeFilter = document.getElementById('typeFilter');
+            const keywordFilter = document.getElementById('keywordFilter');
+            const ticketList = document.getElementById('ticketList');
+            const listHint = document.getElementById('listHint');
+            const ticketPager = document.getElementById('ticketPager');
+            const pagerHint = document.getElementById('pagerHint');
+            const prevPageButton = document.getElementById('prevPageButton');
+            const nextPageButton = document.getElementById('nextPageButton');
+            const detailPanel = document.getElementById('detailPanel');
+            const detailBody = document.getElementById('detailBody');
+
+            let currentUser = null;
+            let currentPage = 1;
+            let totalPages = 0;
+            let currentDetail = null;
+            let submitting = false;
+
+            async function initialize() {
+                try {
+                    currentUser = await Shop.requireUser('admin-after-sale');
+                    if (Number(currentUser.role) !== 1) {
+                        Shop.showMessage('只有管理员可以访问售后工单', 'danger', '#pageMessage');
+                        Shop.clear(ticketList);
+                        ticketList.appendChild(Shop.el('div', 'empty-state', '无权限查看售后工单'));
+                        listHint.textContent = '';
+                        return;
+                    }
+                    await loadTickets();
+                } catch (error) {
+                    if (error.status !== 401 && !error.redirected) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            async function loadTickets() {
+                Shop.clear(ticketList);
+                ticketList.appendChild(Shop.el('div', 'loading-state', '正在加载售后工单...'));
+                listHint.textContent = '';
+                ticketPager.hidden = true;
+                try {
+                    const params = { page: currentPage, size: PAGE_SIZE };
+                    if (statusFilter.value !== '') {
+                        params.status = Number(statusFilter.value);
+                    }
+                    if (typeFilter.value !== '') {
+                        params.type = Number(typeFilter.value);
+                    }
+                    const keyword = keywordFilter.value.trim();
+                    if (keyword) {
+                        params.keyword = keyword;
+                    }
+                    const data = await Shop.api('/after-sale/tickets/admin', { params: params });
+                    if (!data || !Array.isArray(data.items)) {
+                        throw new Error('售后工单响应格式不正确');
+                    }
+                    totalPages = Number(data.totalPages) || 0;
+                    currentPage = Number(data.page) || 1;
+                    renderList(data);
+                    renderPager(data);
+                } catch (error) {
+                    if (error.status === 401) {
+                        return;
+                    }
+                    Shop.reportError(error, '#pageMessage');
+                    Shop.clear(ticketList);
+                    ticketList.appendChild(Shop.el('div', 'empty-state', '售后工单加载失败'));
+                }
+            }
+
+            function renderList(data) {
+                Shop.clear(ticketList);
+                if (data.items.length === 0) {
+                    ticketList.appendChild(Shop.el('div', 'empty-state', '没有符合条件的售后工单'));
+                    listHint.textContent = '共 0 条';
+                    return;
+                }
+                const wrapper = Shop.el('div', 'table-responsive');
+                const table = Shop.el('table', 'table table-hover align-middle mb-0 ticket-table');
+                const thead = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                ['工单号 / 订单号', '买家', '类型', '商品 / 数量', '状态', '申请时间', '']
+                    .forEach(function (label) {
+                        headRow.appendChild(Shop.el('th', label === '' ? 'text-end' : null, label));
+                    });
+                thead.appendChild(headRow);
+                table.appendChild(thead);
+                const tbody = document.createElement('tbody');
+                data.items.forEach(function (ticket) {
+                    tbody.appendChild(createTicketRow(ticket));
+                });
+                table.appendChild(tbody);
+                wrapper.appendChild(table);
+                ticketList.appendChild(wrapper);
+                listHint.textContent = '共 ' + data.total + ' 条';
+            }
+
+            function createTicketRow(ticket) {
+                const row = document.createElement('tr');
+                const noCell = document.createElement('td');
+                noCell.appendChild(Shop.el('div', 'fw-semibold ticket-no', ticket.ticketNo || '—'));
+                noCell.appendChild(Shop.el('div', 'text-muted small ticket-order-no', ticket.orderNo || ''));
+                row.appendChild(noCell);
+                row.appendChild(Shop.el('td', null, ticket.buyerUsername || '—'));
+                row.appendChild(Shop.el('td', 'text-nowrap', ticket.typeText || '—'));
+
+                const productCell = document.createElement('td');
+                productCell.appendChild(Shop.el('div', null, ticket.productName || '—'));
+                if (ticket.skuName) {
+                    productCell.appendChild(Shop.el('div', 'text-muted small', ticket.skuName));
+                }
+                productCell.appendChild(Shop.el('div', 'text-muted small', '数量 × ' + (Number(ticket.quantity) || 0)));
+                row.appendChild(productCell);
+
+                const statusCell = document.createElement('td');
+                statusCell.appendChild(Shop.el('span',
+                    'badge ' + statusBadgeClass(ticket.status), ticket.statusText || '未知状态'));
+                if (ticket.platformIntervened) {
+                    statusCell.appendChild(Shop.el('span', 'badge text-bg-warning ms-1', '平台介入'));
+                }
+                row.appendChild(statusCell);
+                row.appendChild(Shop.el('td', 'text-nowrap', Shop.formatDate(ticket.createTime)));
+
+                const actionCell = document.createElement('td');
+                actionCell.className = 'text-end';
+                const viewButton = Shop.el('button', 'btn btn-outline-primary btn-sm', '查看');
+                viewButton.type = 'button';
+                viewButton.addEventListener('click', function () {
+                    openDetail(ticket.ticketNo);
+                });
+                actionCell.appendChild(viewButton);
+                row.appendChild(actionCell);
+                return row;
+            }
+
+            function statusBadgeClass(status) {
+                switch (Number(status)) {
+                    case 0: return 'text-bg-warning';
+                    case 1: return 'text-bg-info';
+                    case 2: return 'text-bg-danger';
+                    case 3: return 'text-bg-success';
+                    case 4: return 'text-bg-secondary';
+                    default: return 'text-bg-light border';
+                }
+            }
+
+            function renderPager(data) {
+                const total = Number(data.total) || 0;
+                if (total <= 0) {
+                    ticketPager.hidden = true;
+                    return;
+                }
+                ticketPager.hidden = false;
+                const page = Number(data.page) || 1;
+                const pages = Math.max(1, Number(data.totalPages) || 0);
+                pagerHint.textContent = '第 ' + page + ' / ' + pages + ' 页';
+                prevPageButton.disabled = page <= 1;
+                nextPageButton.disabled = page >= pages;
+            }
+
+            async function openDetail(ticketNo) {
+                detailPanel.hidden = false;
+                Shop.clear(detailBody);
+                detailBody.appendChild(Shop.el('div', 'loading-state', '正在加载工单详情...'));
+                detailPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                try {
+                    const ticket = await Shop.api('/after-sale/tickets/' + encodeURIComponent(ticketNo));
+                    let order = null;
+                    if (ticket && ticket.orderId) {
+                        try {
+                            order = await Shop.api('/order/detail/' + encodeURIComponent(ticket.orderId));
+                        } catch (error) {
+                            order = null;
+                        }
+                    }
+                    currentDetail = ticket;
+                    renderDetail(ticket, order);
+                } catch (error) {
+                    Shop.clear(detailBody);
+                    detailBody.appendChild(Shop.el('div', 'empty-state', '工单详情加载失败'));
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            function renderDetail(ticket, order) {
+                Shop.clear(detailBody);
+
+                const header = Shop.el('div', 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-3');
+                const title = Shop.el('div', 'd-flex align-items-center gap-2');
+                title.appendChild(Shop.el('span', 'fw-semibold ticket-no', ticket.ticketNo || '—'));
+                title.appendChild(Shop.el('span', 'badge ' + statusBadgeClass(ticket.status),
+                    ticket.statusText || '未知状态'));
+                if (ticket.platformIntervened) {
+                    title.appendChild(Shop.el('span', 'badge text-bg-warning', '平台介入'));
+                }
+                header.appendChild(title);
+                header.appendChild(Shop.el('span', 'text-muted small',
+                    '申请于 ' + (Shop.formatDate(ticket.createTime) || '—')));
+                detailBody.appendChild(header);
+                if (ticket.platformIntervened) {
+                    detailBody.appendChild(Shop.el('div', 'alert alert-warning py-2',
+                        '买家已申请平台介入：' + (ticket.platformReason || '未填写原因')
+                        + (ticket.platformTime ? '（' + Shop.formatDate(ticket.platformTime) + '）' : '')));
+                }
+
+                const row = Shop.el('div', 'row g-3');
+                row.appendChild(createInfoCard('工单信息', 'col-12 col-xl-6', [
+                    ['工单号', ticket.ticketNo],
+                    ['订单号', ticket.orderNo],
+                    ['买家', ticket.buyerUsername],
+                    ['售后类型', ticket.typeText],
+                    ['申请数量', ticket.quantity + ' 件'],
+                    ['当前状态', ticket.statusText],
+                    ['申请时间', Shop.formatDate(ticket.createTime)],
+                    ['处理时间', Shop.formatDate(ticket.auditTime)],
+                    ['完成时间', Shop.formatDate(ticket.completeTime)],
+                    ['问题描述', ticket.reason, true],
+                    ['处理备注', ticket.auditRemark, true]
+                ]));
+                row.appendChild(createInfoCard('商品与订单', 'col-12 col-xl-6', [
+                    ['商品名称', ticket.productName],
+                    ['商品规格', ticket.skuName],
+                    ['订单明细 ID', ticket.orderItemId],
+                    ['订单状态', order ? order.statusText : '—'],
+                    ['收件人', order ? order.recipientName : '—'],
+                    ['联系电话', order ? order.recipientPhone : '—'],
+                    ['收货地址', order ? order.recipientAddress : '—', true]
+                ]));
+                row.appendChild(createActionSection(ticket));
+                detailBody.appendChild(row);
+            }
+
+            function createInfoCard(title, colClass, fields) {
+                const col = Shop.el('div', colClass);
+                const card = Shop.el('div', 'card h-100');
+                card.appendChild(Shop.el('div', 'card-header fw-semibold', title));
+                const body = Shop.el('div', 'card-body');
+                const dl = document.createElement('dl');
+                dl.className = 'row mb-0';
+                fields.forEach(function (field) {
+                    const label = Shop.el('dt', field[2] ? 'col-12' : 'col-4 col-lg-3', field[0]);
+                    const value = Shop.el('dd', field[2] ? 'col-12' : 'col-8 col-lg-9',
+                        field[1] === null || field[1] === undefined || field[1] === '' ? '—' : String(field[1]));
+                    dl.appendChild(label);
+                    dl.appendChild(value);
+                });
+                body.appendChild(dl);
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            function createActionSection(ticket) {
+                const col = Shop.el('div', 'col-12');
+                const card = Shop.el('div', 'card');
+                card.appendChild(Shop.el('div', 'card-header fw-semibold', '处理操作'));
+                const body = Shop.el('div', 'card-body');
+
+                const status = Number(ticket.status);
+                if (status !== 0 && status !== 1) {
+                    body.appendChild(Shop.el('span', 'text-muted', '当前状态下无可执行操作。'));
+                    card.appendChild(body);
+                    col.appendChild(card);
+                    return col;
+                }
+
+                const remarkLabel = Shop.el('label', 'form-label small', '处理备注（拒绝时必填，最多 200 字）');
+                const remarkInput = document.createElement('textarea');
+                remarkInput.className = 'form-control form-control-sm mb-2';
+                remarkInput.rows = 2;
+                remarkInput.maxLength = 200;
+                remarkInput.placeholder = '可填写处理说明，买家可在订单页看到';
+                body.appendChild(remarkLabel);
+                body.appendChild(remarkInput);
+
+                const buttonRow = Shop.el('div', 'd-flex flex-wrap gap-2');
+                if (status === 0) {
+                    const approveButton = Shop.el('button',
+                        'btn btn-sm btn-success ticket-action-button', '同意' + ticket.typeText);
+                    approveButton.type = 'button';
+                    approveButton.addEventListener('click', function () {
+                        if (!window.confirm('确认同意该' + ticket.typeText + '申请？')) {
+                            return;
+                        }
+                        submitAction(ticket, 'approve', remarkInput.value.trim());
+                    });
+                    const rejectButton = Shop.el('button',
+                        'btn btn-sm btn-outline-danger ticket-action-button', '拒绝');
+                    rejectButton.type = 'button';
+                    rejectButton.addEventListener('click', function () {
+                        const remark = remarkInput.value.trim();
+                        if (!remark) {
+                            Shop.showMessage('拒绝时请填写处理备注', 'warning', '#pageMessage');
+                            remarkInput.focus();
+                            return;
+                        }
+                        if (!window.confirm('确认拒绝该' + ticket.typeText + '申请？')) {
+                            return;
+                        }
+                        submitAction(ticket, 'reject', remark);
+                    });
+                    buttonRow.appendChild(approveButton);
+                    buttonRow.appendChild(rejectButton);
+                } else {
+                    const completeButton = Shop.el('button',
+                        'btn btn-sm btn-primary ticket-action-button', '标记完成');
+                    completeButton.type = 'button';
+                    completeButton.addEventListener('click', function () {
+                        if (!window.confirm('确认该工单已处理完成？')) {
+                            return;
+                        }
+                        submitAction(ticket, 'complete', remarkInput.value.trim());
+                    });
+                    buttonRow.appendChild(completeButton);
+                }
+                body.appendChild(buttonRow);
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            async function submitAction(ticket, action, remark) {
+                if (submitting) {
+                    return;
+                }
+                submitting = true;
+                setActionsBusy(true);
+                try {
+                    const options = { method: 'POST' };
+                    if (remark) {
+                        options.data = { remark: remark };
+                    }
+                    await Shop.api('/after-sale/tickets/'
+                        + encodeURIComponent(ticket.ticketNo) + '/' + action, options);
+                    Shop.showMessage(actionSuccessText(action), 'success', '#pageMessage');
+                    await loadTickets();
+                    await openDetail(ticket.ticketNo);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    submitting = false;
+                    setActionsBusy(false);
+                }
+            }
+
+            function actionSuccessText(action) {
+                switch (action) {
+                    case 'approve': return '已同意该售后工单';
+                    case 'reject': return '已拒绝该售后工单';
+                    case 'complete': return '工单已标记完成';
+                    default: return '操作成功';
+                }
+            }
+
+            function setActionsBusy(busy) {
+                detailBody.querySelectorAll('.ticket-action-button').forEach(function (button) {
+                    button.disabled = busy;
+                });
+            }
+
+            filterForm.addEventListener('submit', function (event) {
+                event.preventDefault();
+                currentPage = 1;
+                loadTickets();
+            });
+
+            document.getElementById('resetButton').addEventListener('click', function () {
+                statusFilter.value = '';
+                typeFilter.value = '';
+                keywordFilter.value = '';
+                currentPage = 1;
+                loadTickets();
+            });
+
+            document.getElementById('refreshButton').addEventListener('click', function () {
+                loadTickets();
+            });
+
+            document.getElementById('closeDetail').addEventListener('click', function () {
+                detailPanel.hidden = true;
+                currentDetail = null;
+            });
+
+            prevPageButton.addEventListener('click', function () {
+                if (currentPage > 1) {
+                    currentPage -= 1;
+                    loadTickets();
+                }
+            });
+
+            nextPageButton.addEventListener('click', function () {
+                if (currentPage < totalPages) {
+                    currentPage += 1;
+                    loadTickets();
+                }
+            });
+
+            initialize();
+        })();
+    </script>
+</body>
+</html>

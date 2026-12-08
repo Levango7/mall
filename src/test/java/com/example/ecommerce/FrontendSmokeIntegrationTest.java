@@ -119,6 +119,25 @@ class FrontendSmokeIntegrationTest {
         assertThat(getUtf8("/common.js")).contains("favorites.html", "收藏夹");
     }
 
+    @Test
+    void orderPageContainsAfterSaleTicketContract() throws Exception {
+        String order = getUtf8("/order.html");
+        assertThat(order).contains("换货/维修", "/after-sale/tickets", "canApplyAfterSale",
+                "loadAfterSaleTickets", "afterSaleTicketsByOrderId", "换货 / 维修工单",
+                "申请换货 / 维修", "取消申请", "申请平台介入", "问题描述");
+    }
+
+    @Test
+    void adminAfterSalePageAndNavEntryAreServed() throws Exception {
+        String page = getUtf8("/admin-after-sale.html");
+        assertThat(page).contains("售后工单", "requireUser('admin-after-sale')",
+                "只有管理员可以访问售后工单", "filterForm", "ticketList", "detailPanel",
+                "/after-sale/tickets/admin", "createTicketRow", "createActionSection",
+                "'approve'", "'reject'", "'complete'", "同意", "拒绝", "标记完成",
+                "拒绝时请填写处理备注", "platformIntervened", "平台介入", "处理备注");
+        assertThat(getUtf8("/common.js")).contains("admin-after-sale.html", "售后工单");
+    }
+
     private String getUtf8(String path) throws Exception {
         return mockMvc.perform(get(path))
                 .andExpect(status().isOk())

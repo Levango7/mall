@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.AfterSaleTicketMapper">
+    <resultMap id="ticketMap" type="com.example.ecommerce.entity.AfterSaleTicket">
+        <id column="id" property="id"/>
+        <result column="ticket_no" property="ticketNo"/>
+        <result column="order_id" property="orderId"/>
+        <result column="order_item_id" property="orderItemId"/>
+        <result column="user_id" property="userId"/>
+        <result column="ticket_type" property="type"/>
+        <result column="quantity" property="quantity"/>
+        <result column="reason" property="reason"/>
+        <result column="status" property="status"/>
+        <result column="audit_remark" property="auditRemark"/>
+        <result column="platform_intervened" property="platformIntervened"/>
+        <result column="platform_reason" property="platformReason"/>
+        <result column="platform_time" property="platformTime"/>
+        <result column="audit_time" property="auditTime"/>
+        <result column="complete_time" property="completeTime"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <resultMap id="ticketViewMap" type="com.example.ecommerce.dto.AfterSaleTicketView">
+        <id column="id" property="id"/>
+        <result column="ticket_no" property="ticketNo"/>
+        <result column="order_id" property="orderId"/>
+        <result column="order_no" property="orderNo"/>
+        <result column="order_item_id" property="orderItemId"/>
+        <result column="product_id" property="productId"/>
+        <result column="product_name" property="productName"/>
+        <result column="sku_name" property="skuName"/>
+        <result column="user_id" property="userId"/>
+        <result column="buyer_username" property="buyerUsername"/>
+        <result column="ticket_type" property="type"/>
+        <result column="quantity" property="quantity"/>
+        <result column="reason" property="reason"/>
+        <result column="status" property="status"/>
+        <result column="audit_remark" property="auditRemark"/>
+        <result column="platform_intervened" property="platformIntervened"/>
+        <result column="platform_reason" property="platformReason"/>
+        <result column="platform_time" property="platformTime"/>
+        <result column="audit_time" property="auditTime"/>
+        <result column="complete_time" property="completeTime"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <sql id="ticketColumns">
+        id, ticket_no, order_id, order_item_id, user_id, ticket_type, quantity, reason, status,
+        audit_remark, platform_intervened, platform_reason, platform_time,
+        audit_time, complete_time, create_time, update_time
+    </sql>
+
+    <sql id="ticketViewColumns">
+        t.id, t.ticket_no, t.order_id, o.order_no, t.order_item_id,
+        oi.product_id, oi.product_name, oi.sku_name,
+        t.user_id, u.username AS buyer_username,
+        t.ticket_type, t.quantity, t.reason, t.status, t.audit_remark,
+        t.platform_intervened, t.platform_reason, t.platform_time,
+        t.audit_time, t.complete_time, t.create_time, t.update_time
+    </sql>
+
+    <sql id="ticketViewJoins">
+        FROM after_sale_ticket t
+        JOIN "order" o ON o.id = t.order_id
+        JOIN order_item oi ON oi.id = t.order_item_id
+        JOIN "user" u ON u.id = t.user_id
+    </sql>
+
+    <sql id="adminFilter">
+        <where>
+            <if test="status != null">AND t.status = #{status}</if>
+            <if test="type != null">AND t.ticket_type = #{type}</if>
+            <if test="keyword != null and keyword != ''">
+                AND (t.ticket_no ILIKE CONCAT('%', #{keyword}, '%')
+                    OR o.order_no ILIKE CONCAT('%', #{keyword}, '%')
+                    OR u.username ILIKE CONCAT('%', #{keyword}, '%')
+                    OR oi.product_name ILIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+        </where>
+    </sql>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.AfterSaleTicket"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO after_sale_ticket (ticket_no, order_id, order_item_id, user_id, ticket_type,
+                                       quantity, reason, status, platform_intervened,
+                                       create_time, update_time)
+        VALUES (#{ticketNo}, #{orderId}, #{orderItemId}, #{userId}, #{type},
+                #{quantity}, #{reason}, COALESCE(#{status}, 0), FALSE,
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <select id="findById" resultMap="ticketMap">
+        SELECT <include refid="ticketColumns"/> FROM after_sale_ticket WHERE id = #{id}
+    </select>
+
+    <select id="findByTicketNo" resultMap="ticketMap">
+        SELECT <include refid="ticketColumns"/> FROM after_sale_ticket WHERE ticket_no = #{ticketNo}
+    </select>
+
+    <select id="findActiveByOrderItemId" resultMap="ticketMap">
+        SELECT <include refid="ticketColumns"/> FROM after_sale_ticket
+        WHERE order_item_id = #{orderItemId} AND status IN (0, 1)
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="findViewByTicketNo" resultMap="ticketViewMap">
+        SELECT <include refid="ticketViewColumns"/>
+        <include refid="ticketViewJoins"/>
+        WHERE t.ticket_no = #{ticketNo}
+    </select>
+
+    <select id="findViewsByUserId" resultMap="ticketViewMap">
+        SELECT <include refid="ticketViewColumns"/>
+        <include refid="ticketViewJoins"/>
+        WHERE t.user_id = #{userId}
+        ORDER BY t.create_time DESC, t.id DESC
+    </select>
+
+    <select id="findViewsByOrderIdAndUserId" resultMap="ticketViewMap">
+        SELECT <include refid="ticketViewColumns"/>
+        <include refid="ticketViewJoins"/>
+        WHERE t.user_id = #{userId} AND t.order_id = #{orderId}
+        ORDER BY t.create_time DESC, t.id DESC
+    </select>
+
+    <select id="findPageForAdmin" resultMap="ticketViewMap">
+        SELECT <include refid="ticketViewColumns"/>
+        <include refid="ticketViewJoins"/>
+        <include refid="adminFilter"/>
+        ORDER BY t.create_time DESC, t.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countForAdmin" resultType="long">
+        SELECT COUNT(*)
+        <include refid="ticketViewJoins"/>
+        <include refid="adminFilter"/>
+    </select>
+
+    <update id="updateStatus">
+        UPDATE after_sale_ticket
+        SET status = #{targetStatus},
+            update_time = CURRENT_TIMESTAMP
+            <if test="auditRemark != null">, audit_remark = #{auditRemark}</if>
+            <if test="setAuditTime">, audit_time = CURRENT_TIMESTAMP</if>
+            <if test="setCompleteTime">, complete_time = CURRENT_TIMESTAMP</if>
+        WHERE id = #{id} AND status = #{expectedStatus}
+    </update>
+
+    <update id="markPlatformIntervened">
+        UPDATE after_sale_ticket
+        SET platform_intervened = TRUE,
+            platform_reason = #{reason},
+            platform_time = CURRENT_TIMESTAMP,
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND platform_intervened = FALSE AND status IN (0, 2)
+    </update>
+</mapper>

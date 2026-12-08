@@ -75,6 +75,7 @@
             let loadVersion = 0;
             let actionPending = false;
             let refundsByOrderId = {};
+            let afterSaleTicketsByOrderId = {};
             let refundDeadlines = {};
             let paymentChannels = [];
             let pageInfo = null;
@@ -219,6 +220,15 @@
                             nameCell.appendChild(reviewButton);
                         } else if (item.reviewed === true) {
                             nameCell.appendChild(Shop.el('span', 'badge text-bg-light border mt-1 ms-1', '已评价'));
+                        }
+                        if (canApplyAfterSale(order, item)) {
+                            const afterSaleButton = Shop.el(
+                                'button', 'btn btn-sm btn-outline-warning mt-1 ms-1', '换货/维修');
+                            afterSaleButton.type = 'button';
+                            afterSaleButton.addEventListener('click', function () {
+                                applyAfterSaleTicket(order, item, afterSaleButton);
+                            });
+                            nameCell.appendChild(afterSaleButton);
                         }
                         row.appendChild(nameCell);
                         const priceCell = Shop.el('td', 'text-nowrap', Shop.money(item.price));
@@ -678,6 +688,90 @@
                 return wrap;
             }
 
+            function afterSaleStatusBadgeClass(status) {
+                switch (Number(status)) {
+                    case 0: return 'text-bg-warning';
+                    case 1: return 'text-bg-info';
+                    case 2: return 'text-bg-danger';
+                    case 3: return 'text-bg-success';
+                    case 4: return 'text-bg-secondary';
+                    default: return 'text-bg-light border';
+                }
+            }
+
+            function createAfterSaleSection(order) {
+                const tickets = afterSaleTicketsOf(order);
+                if (tickets.length === 0) {
+                    return null;
+                }
+                const isAdmin = currentUser && Number(currentUser.role) === 1;
+                const block = Shop.el('div', 'refund-info');
+                block.appendChild(Shop.el('div', 'fw-semibold small', '换货 / 维修工单'));
+                tickets.forEach(function (ticket) {
+                    const record = Shop.el('div', 'refund-record mt-2');
+                    const head = Shop.el('div', 'fw-semibold small');
+                    head.appendChild(Shop.el('span', null,
+                        (ticket.typeText || '售后') + ' × ' + (Number(ticket.quantity) || 0)));
+                    head.appendChild(Shop.el('span',
+                        'badge ms-2 ' + afterSaleStatusBadgeClass(ticket.status),
+                        ticket.statusText || '未知状态'));
+                    if (ticket.platformIntervened) {
+                        head.appendChild(Shop.el('span', 'badge text-bg-warning ms-1', '平台介入'));
+                    }
+                    record.appendChild(head);
+
+                    const parts = ['工单号：' + (ticket.ticketNo || '—')];
+                    if (ticket.productName) {
+                        parts.push('商品：' + ticket.productName);
+                    }
+                    if (ticket.skuName) {
+                        parts.push('规格：' + ticket.skuName);
+                    }
+                    if (ticket.reason) {
+                        parts.push('问题描述：' + ticket.reason);
+                    }
+                    if (ticket.auditRemark) {
+                        parts.push('处理备注：' + ticket.auditRemark);
+                    }
+                    if (ticket.createTime) {
+                        parts.push('申请时间：' + Shop.formatDate(ticket.createTime));
+                    }
+                    if (ticket.auditTime) {
+                        parts.push('处理时间：' + Shop.formatDate(ticket.auditTime));
+                    }
+                    if (ticket.completeTime) {
+                        parts.push('完成时间：' + Shop.formatDate(ticket.completeTime));
+                    }
+                    record.appendChild(Shop.el('div', 'text-muted small mt-1', parts.join('　')));
+                    if (ticket.platformIntervened) {
+                        record.appendChild(Shop.el('div', 'platform-intervention-note mt-1',
+                            '平台介入中：' + (ticket.platformReason || '买家已申请平台介入')
+                            + (ticket.platformTime ? '（' + Shop.formatDate(ticket.platformTime) + '）' : '')));
+                    }
+
+                    const status = Number(ticket.status);
+                    const actions = Shop.el('div', 'order-actions mt-2');
+                    let hasActions = false;
+                    if (!isAdmin && status === 0) {
+                        actions.appendChild(createRefundButton('取消申请', 'btn-outline-secondary', function () {
+                            cancelAfterSaleTicket(ticket);
+                        }));
+                        hasActions = true;
+                    }
+                    if (!isAdmin && (status === 0 || status === 2) && !ticket.platformIntervened) {
+                        actions.appendChild(createRefundButton('申请平台介入', 'btn-outline-warning', function () {
+                            requestAfterSaleIntervention(ticket);
+                        }));
+                        hasActions = true;
+                    }
+                    if (hasActions) {
+                        record.appendChild(actions);
+                    }
+                    block.appendChild(record);
+                });
+                return block;
+            }
+
             function createOrderActions(order) {
                 const actions = Shop.el('div', 'order-actions');
                 const status = Number(order.status);
@@ -856,6 +950,10 @@
                 if (refundSection) {
                     card.appendChild(refundSection);
                 }
+                const afterSaleSection = createAfterSaleSection(order);
+                if (afterSaleSection) {
+                    card.appendChild(afterSaleSection);
+                }
                 return card;
             }
 
@@ -893,6 +991,63 @@
                 } catch (error) {
                     refundsByOrderId = {};
                 }
+            }
+
+            async function loadAfterSaleTickets() {
+                if (!currentUser || Number(currentUser.role) === 1) {
+                    afterSaleTicketsByOrderId = {};
+                    return;
+                }
+                try {
+                    const data = await Shop.api('/after-sale/tickets');
+                    const grouped = {};
+                    if (Array.isArray(data)) {
+                        data.forEach(function (ticket) {
+                            const orderId = Shop.positiveId(ticket && ticket.orderId);
+                            if (orderId !== null) {
+                                if (!grouped[orderId]) {
+                                    grouped[orderId] = [];
+                                }
+                                grouped[orderId].push(ticket);
+                            }
+                        });
+                    }
+                    afterSaleTicketsByOrderId = grouped;
+                } catch (error) {
+                    afterSaleTicketsByOrderId = {};
+                }
+            }
+
+            function afterSaleTicketsOf(order) {
+                const orderId = Shop.positiveId(order && order.id);
+                return orderId === null ? [] : (afterSaleTicketsByOrderId[orderId] || []);
+            }
+
+            function hasActiveAfterSaleTicket(order, item) {
+                const itemId = Shop.positiveId(item && item.id);
+                if (itemId === null) {
+                    return false;
+                }
+                return afterSaleTicketsOf(order).some(function (ticket) {
+                    return Shop.positiveId(ticket.orderItemId) === itemId
+                        && [0, 1].indexOf(Number(ticket.status)) >= 0;
+                });
+            }
+
+            function canApplyAfterSale(order, item) {
+                if (!currentUser || Number(currentUser.role) === 1) {
+                    return false;
+                }
+                const status = Number(order.status);
+                if (status !== 2 && status !== 3) {
+                    return false;
+                }
+                const quantity = Number(item.quantity || 0);
+                const refunded = Number(item.refundedQuantity || 0);
+                if (quantity <= 0 || refunded >= quantity) {
+                    return false;
+                }
+                return !hasActiveAfterSaleTicket(order, item);
             }
 
             function renderPager() {
@@ -971,7 +1126,7 @@
                 const version = ++loadVersion;
                 renderLoading('正在加载订单列表...');
                 try {
-                    await loadRefunds();
+                    await Promise.all([loadRefunds(), loadAfterSaleTickets()]);
                     const params = { page: currentPage, size: PAGE_SIZE };
                     if (statusValue !== null) {
                         params.status = statusValue;
@@ -1014,7 +1169,7 @@
                 const version = ++loadVersion;
                 renderLoading('正在加载订单详情...');
                 try {
-                    await loadRefunds();
+                    await Promise.all([loadRefunds(), loadAfterSaleTickets()]);
                     const data = await Shop.api('/order/detail/' + encodeURIComponent(orderId));
                     if (version !== loadVersion) {
                         return;
@@ -1979,6 +2134,109 @@
                 runRefundAction(null, '', '已查询渠道退款结果', function () {
                     return Shop.api('/refund/' + encodeURIComponent(refund.refundNo) + '/sync', {
                         method: 'POST'
+                    });
+                });
+            }
+
+            async function applyAfterSaleTicket(order, item, button) {
+                if (actionPending) {
+                    return;
+                }
+                const quantity = Number(item.quantity || 0);
+                const refunded = Number(item.refundedQuantity || 0);
+                const remaining = Math.max(0, quantity - refunded);
+                const values = await openFormDialog('申请换货 / 维修：' + (item.productName || '商品'), [
+                    {
+                        name: 'type', label: '售后类型', type: 'select', value: '3',
+                        options: [
+                            { value: '3', label: '换货 · 更换同款商品' },
+                            { value: '4', label: '维修 · 寄修或上门维修' }
+                        ]
+                    },
+                    {
+                        name: 'quantity', label: '申请数量', type: 'number', value: 1,
+                        help: '本次最多可申请 ' + remaining + ' 件'
+                    },
+                    {
+                        name: 'reason', label: '问题描述', type: 'textarea', rows: 3,
+                        maxlength: 200, placeholder: '请描述商品问题、期望的换货或维修方式'
+                    }
+                ], '提交申请');
+                if (!values) {
+                    return;
+                }
+                const type = Number(values.type);
+                const requestQuantity = Number(values.quantity);
+                if ([3, 4].indexOf(type) < 0) {
+                    Shop.showMessage('请选择换货或维修', 'warning', '#pageMessage');
+                    return;
+                }
+                if (!Number.isInteger(requestQuantity) || requestQuantity < 1 || requestQuantity > remaining) {
+                    Shop.showMessage('申请数量应为 1-' + remaining + ' 之间的整数', 'warning', '#pageMessage');
+                    return;
+                }
+                if (!values.reason) {
+                    Shop.showMessage('问题描述不能为空', 'warning', '#pageMessage');
+                    return;
+                }
+                actionPending = true;
+                Shop.clearMessages('#pageMessage');
+                setAllActionsDisabled(true);
+                Shop.setBusy(button, true, '提交中...');
+                try {
+                    await Shop.api('/after-sale/tickets', {
+                        method: 'POST',
+                        data: {
+                            orderItemId: item.id,
+                            type: type,
+                            quantity: requestQuantity,
+                            reason: values.reason
+                        }
+                    });
+                    Shop.showMessage('换货/维修申请已提交，等待商家处理', 'success');
+                    await reloadOrders();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    actionPending = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                    setAllActionsDisabled(false);
+                }
+            }
+
+            function cancelAfterSaleTicket(ticket) {
+                if (!window.confirm('确认取消该换货/维修申请？')) {
+                    return;
+                }
+                runRefundAction(null, '', '售后申请已取消', function () {
+                    return Shop.api('/after-sale/tickets/'
+                        + encodeURIComponent(ticket.ticketNo) + '/cancel', { method: 'POST' });
+                });
+            }
+
+            async function requestAfterSaleIntervention(ticket) {
+                const values = await openFormDialog('申请平台介入', [
+                    {
+                        name: 'reason', label: '介入原因', type: 'textarea', rows: 3,
+                        maxlength: 200, placeholder: '请说明与商家协商的情况和希望平台处理的诉求'
+                    }
+                ], '提交申请');
+                if (!values) {
+                    return;
+                }
+                if (!values.reason) {
+                    Shop.showMessage('介入原因不能为空', 'warning', '#pageMessage');
+                    return;
+                }
+                runRefundAction(null, '', '平台介入申请已提交', function () {
+                    return Shop.api('/after-sale/tickets/'
+                        + encodeURIComponent(ticket.ticketNo) + '/intervene', {
+                        method: 'POST',
+                        data: { reason: values.reason }
                     });
                 });
             }
