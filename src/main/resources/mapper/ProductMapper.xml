@@ -10,9 +10,24 @@
         <result column="image" property="image"/>
         <result column="category_id" property="categoryId"/>
         <result column="status" property="status"/>
+        <result column="has_sku" property="hasSku"/>
         <result column="create_time" property="createTime"/>
         <result column="update_time" property="updateTime"/>
     </resultMap>
+
+    <sql id="pageWhere">
+        <where>
+            <if test="status != null">
+                AND status = #{status}
+            </if>
+            <if test="categoryId != null">
+                AND category_id = #{categoryId}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (name ILIKE '%' || #{keyword} || '%' OR description ILIKE '%' || #{keyword} || '%')
+            </if>
+        </where>
+    </sql>
 
     <select id="findById" resultMap="productMap">
         SELECT * FROM product WHERE id = #{id}
@@ -27,22 +42,46 @@
         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
     </select>
 
+    <select id="findPage" resultMap="productMap">
+        SELECT * FROM product
+        <include refid="pageWhere"/>
+        ORDER BY id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countPage" resultType="long">
+        SELECT COUNT(*) FROM product
+        <include refid="pageWhere"/>
+    </select>
+
     <insert id="insert" parameterType="com.example.ecommerce.entity.Product"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
-        INSERT INTO product (name, description, price, stock, image, category_id, status, create_time, update_time)
-        VALUES (#{name}, #{description}, #{price}, #{stock}, #{image}, #{categoryId}, #{status}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        INSERT INTO product (name, description, price, stock, image, category_id, status, has_sku, create_time, update_time)
+        VALUES (#{name}, #{description}, #{price}, #{stock}, #{image}, #{categoryId}, #{status},
+                COALESCE(#{hasSku}, FALSE), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     </insert>
 
     <update id="update" parameterType="com.example.ecommerce.entity.Product">
         UPDATE product
         SET name = #{name}, description = #{description}, price = #{price}, stock = #{stock},
-            image = #{image}, category_id = #{categoryId}, status = #{status}, update_time = CURRENT_TIMESTAMP
+            image = #{image}, category_id = #{categoryId}, status = #{status},
+            has_sku = COALESCE(#{hasSku}, has_sku), update_time = CURRENT_TIMESTAMP
         WHERE id = #{id}
     </update>
 
     <delete id="delete" parameterType="java.lang.Long">
         DELETE FROM product WHERE id = #{id}
     </delete>
+
+    <update id="updateStatus">
+        UPDATE product SET status = #{status}, update_time = CURRENT_TIMESTAMP WHERE id = #{id}
+    </update>
+
+    <update id="updateSkuAggregate">
+        UPDATE product
+        SET price = #{price}, stock = #{stock}, has_sku = TRUE, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
 
     <update id="decreaseStock">
         UPDATE product

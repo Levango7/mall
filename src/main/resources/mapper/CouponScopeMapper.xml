@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.CouponScopeMapper">
+    <resultMap id="couponScopeMap" type="com.example.ecommerce.entity.CouponScope">
+        <id column="id" property="id"/>
+        <result column="template_id" property="templateId"/>
+        <result column="scope_type" property="scopeType"/>
+        <result column="target_id" property="targetId"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <select id="findByTemplateId" resultMap="couponScopeMap">
+        SELECT * FROM coupon_scope WHERE template_id = #{templateId} ORDER BY id
+    </select>
+
+    <select id="findByTemplateIds" resultMap="couponScopeMap">
+        SELECT * FROM coupon_scope WHERE template_id IN
+        <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">#{templateId}</foreach>
+        ORDER BY id
+    </select>
+</mapper>

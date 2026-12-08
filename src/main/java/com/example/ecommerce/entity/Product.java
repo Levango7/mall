@@ -13,6 +13,7 @@ public class Product implements Serializable {
     private String image;
     private Integer categoryId;
     private Integer status; // 0: 下架, 1: 上架
+    private Boolean hasSku; // true 时价格与库存以 product_sku 为准
     private Date createTime;
     private Date updateTime;
 
@@ -78,6 +79,14 @@ public class Product implements Serializable {
 
     public void setStatus(Integer status) {
         this.status = status;
+    }
+
+    public Boolean getHasSku() {
+        return hasSku;
+    }
+
+    public void setHasSku(Boolean hasSku) {
+        this.hasSku = hasSku;
     }
 
     public Date getCreateTime() {

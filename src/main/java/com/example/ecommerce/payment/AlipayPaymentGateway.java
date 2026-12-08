@@ -139,7 +139,22 @@ public class AlipayPaymentGateway implements PaymentGateway {
     }
 
     @Override
-    public boolean verifySignature(Map<String, String> params) {
+    public ChannelNotification parseNotification(PaymentNotification notification) {
+        Map<String, String> params = notification.getFormParams();
+        if (!verifySignature(params)) {
+            throw new NotificationParseException("SIGN_INVALID", "支付宝回调验签失败");
+        }
+        String tradeStatus = params.get("trade_status");
+        return ChannelNotification.payment(params.get("out_trade_no"), params.get("app_id"), null,
+                params.get("trade_no"), tradeStatus, params.get("total_amount"), null);
+    }
+
+    @Override
+    public boolean verifyReturnSignature(Map<String, String> params) {
+        return verifySignature(params);
+    }
+
+    private boolean verifySignature(Map<String, String> params) {
         if (params == null || params.get("sign") == null) {
             return false;
         }

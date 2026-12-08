@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>领券中心 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">领券中心</h1>
+                <p class="text-muted mb-0">领取后在结算页选择使用，订单取消或全额退款时按规则退回。</p>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="cart.html">去购物车</a>
+        </div>
+        <div id="pageMessage"></div>
+        <div id="couponList">
+            <div class="loading-state">正在加载优惠券...</div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const couponList = document.getElementById('couponList');
+            let claimingId = null;
+
+            function renderEmpty(message) {
+                Shop.clear(couponList);
+                couponList.appendChild(Shop.el('div', 'empty-state', message || '暂无可领取的优惠券'));
+            }
+
+            function scopeText(coupon) {
+                switch (Number(coupon.scopeType)) {
+                    case 2: return '指定商品可用';
+                    case 3: return '指定类目可用';
+                    default: return '全场通用';
+                }
+            }
+
+            function valueText(coupon) {
+                if (Number(coupon.couponType) === 2) {
+                    const rate = Number(coupon.discountRate);
+                    return (Number.isFinite(rate) ? (rate * 10).toFixed(1).replace(/\.0$/, '') : '?') + ' 折';
+                }
+                const amount = coupon.discountAmount !== null && coupon.discountAmount !== undefined
+                    ? Number(coupon.discountAmount) : 0;
+                return Shop.money(amount);
+            }
+
+            function conditionText(coupon) {
+                if (Number(coupon.couponType) === 2) {
+                    const base = Number(coupon.thresholdAmount || 0) > 0
+                        ? '满 ' + Shop.money(coupon.thresholdAmount) + ' 可用' : '无门槛';
+                    return coupon.maxDiscountAmount
+                        ? base + '，最高减 ' + Shop.money(coupon.maxDiscountAmount)
+                        : base;
+                }
+                const threshold = Number(coupon.thresholdAmount || 0);
+                return threshold > 0 ? '满 ' + Shop.money(threshold) + ' 可用' : '无门槛';
+            }
+
+            function validityText(coupon) {
+                if (Number(coupon.validityType) === 2) {
+                    return '领取后 ' + coupon.validDays + ' 天内有效';
+                }
+                return '有效期至 ' + Shop.formatDate(coupon.validEndTime);
+            }
+
+            function createCouponCard(coupon) {
+                const card = Shop.el('article', 'coupon-card' + (Number(coupon.couponType) === 2 ? ' type-2' : ''));
+                const header = Shop.el('div', 'coupon-card-header');
+                header.appendChild(Shop.el('div', 'coupon-name', coupon.name || '优惠券'));
+                header.appendChild(Shop.el('div', 'coupon-value', valueText(coupon)));
+                card.appendChild(header);
+
+                const body = Shop.el('div', 'coupon-card-body');
+                body.appendChild(Shop.el('p', 'coupon-meta mb-1', conditionText(coupon) + ' · ' + scopeText(coupon)));
+                body.appendChild(Shop.el('p', 'coupon-meta mb-1', validityText(coupon)));
+                body.appendChild(Shop.el('p', 'coupon-meta mb-1',
+                    '每人限领 ' + coupon.perUserLimit + ' 张，剩余 ' + coupon.remainingQuantity + ' 张'));
+                if (coupon.claimedByUser !== null && coupon.claimedByUser !== undefined) {
+                    body.appendChild(Shop.el('p', 'coupon-meta mb-2', '你已领取 ' + coupon.claimedByUser + ' 张'));
+                }
+                if (coupon.description) {
+                    body.appendChild(Shop.el('p', 'coupon-meta mb-2', coupon.description));
+                }
+
+                const button = Shop.el('button', 'btn btn-danger w-100',
+                    coupon.canClaim ? '立即领取' : (coupon.claimBlockedReason || '暂不可领取'));
+                button.type = 'button';
+                button.disabled = coupon.canClaim !== true;
+                button.addEventListener('click', function () {
+                    claim(coupon, button);
+                });
+                body.appendChild(button);
+                card.appendChild(body);
+                return card;
+            }
+
+            async function claim(coupon, button) {
+                if (claimingId !== null) {
+                    return;
+                }
+                claimingId = coupon.id;
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(button, true, '领取中...');
+                try {
+                    await Shop.api('/coupon/claim', {
+                        method: 'POST',
+                        params: { templateId: coupon.id }
+                    });
+                    Shop.showMessage('领取成功，可在结算页使用', 'success', '#pageMessage');
+                    await loadCoupons();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                } finally {
+                    claimingId = null;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                }
+            }
+
+            async function loadCoupons() {
+                try {
+                    const data = await Shop.api('/coupon/available');
+                    if (!Array.isArray(data)) {
+                        throw new Error('优惠券列表响应格式不正确');
+                    }
+                    Shop.clear(couponList);
+                    if (data.length === 0) {
+                        renderEmpty('暂无可领取的优惠券，请稍后再来');
+                        return;
+                    }
+                    const grid = Shop.el('div', 'coupon-grid');
+                    data.forEach(function (coupon) {
+                        grid.appendChild(createCouponCard(coupon));
+                    });
+                    couponList.appendChild(grid);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                    renderEmpty('优惠券加载失败，请稍后重试');
+                }
+            }
+
+            Shop.requireUser('coupon-center').then(loadCoupons).catch(function (error) {
+                if (error.status !== 401 && !error.redirected) {
+                    Shop.reportError(error, '#pageMessage');
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

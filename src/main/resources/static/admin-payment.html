@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>支付运营 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <style>
+        .ops-summary-card { height: 100%; }
+        .ops-summary-value { font-size: 1.5rem; font-weight: 600; }
+        .ops-table { font-size: 0.875rem; }
+        .ops-payment-no, .ops-trade-no { word-break: break-all; }
+        .ops-detail { border: 1px solid var(--bs-border-color); border-radius: 0.5rem; padding: 1rem; }
+        .ops-log-raw { display: block; max-height: 8rem; overflow: auto; word-break: break-all; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">支付运营</h1>
+                <p class="text-muted mb-0">查询支付单、处理异常支付、按日对账并导出明细。</p>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="order.html">返回订单</a>
+        </div>
+        <div id="pageMessage"></div>
+
+        <section class="card mb-3">
+            <div class="card-body">
+                <form id="filterForm" class="row g-2 align-items-end">
+                    <div class="col-6 col-lg-2">
+                        <label class="form-label small mb-1" for="fromDate">开始日期</label>
+                        <input type="date" class="form-control form-control-sm" id="fromDate" required>
+                    </div>
+                    <div class="col-6 col-lg-2">
+                        <label class="form-label small mb-1" for="toDate">结束日期</label>
+                        <input type="date" class="form-control form-control-sm" id="toDate" required>
+                    </div>
+                    <div class="col-6 col-lg-2">
+                        <label class="form-label small mb-1" for="statusFilter">支付状态</label>
+                        <select class="form-select form-select-sm" id="statusFilter">
+                            <option value="">全部状态</option>
+                            <option value="0">待支付</option>
+                            <option value="1">支付成功</option>
+                            <option value="2">已关闭</option>
+                            <option value="3">异常待处理</option>
+                            <option value="4">已退款</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-lg-2">
+                        <label class="form-label small mb-1" for="providerFilter">支付渠道</label>
+                        <select class="form-select form-select-sm" id="providerFilter">
+                            <option value="">全部渠道</option>
+                            <option value="ALIPAY">支付宝</option>
+                            <option value="WECHAT">微信支付</option>
+                            <option value="DOUYIN">抖音支付</option>
+                            <option value="MOCK">模拟网关</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-lg-2">
+                        <label class="form-label small mb-1" for="keywordFilter">单号关键字</label>
+                        <input type="search" class="form-control form-control-sm" id="keywordFilter"
+                               maxlength="64" placeholder="支付单号/订单号/渠道流水号">
+                    </div>
+                    <div class="col-12 col-lg-2 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary btn-sm flex-fill" id="queryButton">查询</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="exportButton">导出</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="row g-3 mb-3" id="summaryCards">
+            <div class="col-12"><div class="loading-state">正在加载对账汇总...</div></div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <span class="fw-semibold">支付单</span>
+                <span class="text-muted small" id="listHint"></span>
+            </div>
+            <div class="card-body p-0" id="paymentList">
+                <div class="loading-state">正在加载支付单...</div>
+            </div>
+        </section>
+
+        <section class="ops-detail" id="detailPanel" hidden>
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <h2 class="h5 mb-0">支付单详情</h2>
+                <button type="button" class="btn-close" id="closeDetail" aria-label="关闭详情"></button>
+            </div>
+            <div id="detailBody"></div>
+        </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const filterForm = document.getElementById('filterForm');
+            const fromDateInput = document.getElementById('fromDate');
+            const toDateInput = document.getElementById('toDate');
+            const statusFilter = document.getElementById('statusFilter');
+            const providerFilter = document.getElementById('providerFilter');
+            const keywordFilter = document.getElementById('keywordFilter');
+            const summaryCards = document.getElementById('summaryCards');
+            const paymentList = document.getElementById('paymentList');
+            const listHint = document.getElementById('listHint');
+            const detailPanel = document.getElementById('detailPanel');
+            const detailBody = document.getElementById('detailBody');
+
+            let currentUser = null;
+            let actionPending = false;
+
+            function todayText() {
+                const now = new Date();
+                const month = String(now.getMonth() + 1).padStart(2, '0');
+                const day = String(now.getDate()).padStart(2, '0');
+                return now.getFullYear() + '-' + month + '-' + day;
+            }
+
+            function filters() {
+                const params = {};
+                if (statusFilter.value !== '') {
+                    params.status = Number(statusFilter.value);
+                }
+                if (providerFilter.value) {
+                    params.provider = providerFilter.value;
+                }
+                if (keywordFilter.value.trim()) {
+                    params.keyword = keywordFilter.value.trim();
+                }
+                return params;
+            }
+
+            function summaryParams() {
+                return { from: fromDateInput.value, to: toDateInput.value };
+            }
+
+            async function initialize() {
+                fromDateInput.value = todayText();
+                toDateInput.value = todayText();
+                try {
+                    currentUser = await Shop.requireUser('admin-payment');
+                    if (Number(currentUser.role) !== 1) {
+                        Shop.showMessage('只有管理员可以访问支付运营后台', 'danger', '#pageMessage');
+                        return;
+                    }
+                    await Promise.all([loadSummary(), loadPayments()]);
+                } catch (error) {
+                    if (error.status !== 401 && !error.redirected) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            async function loadSummary() {
+                Shop.clear(summaryCards);
+                summaryCards.appendChild(Shop.el('div', 'col-12',
+                    '')).appendChild(Shop.el('div', 'loading-state', '正在加载对账汇总...'));
+                try {
+                    const data = await Shop.api('/admin/payment/summary', { params: summaryParams() });
+                    renderSummary(data || {});
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                        Shop.clear(summaryCards);
+                        const col = Shop.el('div', 'col-12');
+                        col.appendChild(Shop.el('div', 'text-muted', '对账汇总加载失败'));
+                        summaryCards.appendChild(col);
+                    }
+                }
+            }
+
+            function createSummaryCard(label, value, hint, tone) {
+                const col = Shop.el('div', 'col-6 col-xl-3');
+                const card = Shop.el('div', 'card ops-summary-card');
+                const body = Shop.el('div', 'card-body');
+                body.appendChild(Shop.el('div', 'text-muted small', label));
+                body.appendChild(Shop.el('div', 'ops-summary-value' + (tone ? ' text-' + tone : ''), value));
+                if (hint) {
+                    body.appendChild(Shop.el('div', 'text-muted small mt-1', hint));
+                }
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            function renderSummary(data) {
+                Shop.clear(summaryCards);
+                Shop.appendAll(summaryCards, [
+                    createSummaryCard('收款', Shop.money(data.paidAmount),
+                        (data.paidCount || 0) + ' 笔成功支付', 'success'),
+                    createSummaryCard('退款', Shop.money(data.refundedAmount),
+                        (data.refundedCount || 0) + ' 笔退款成功', 'warning'),
+                    createSummaryCard('异常支付单', String(data.abnormalCount || 0),
+                        '当前时间范围内新增', 'danger'),
+                    createSummaryCard('待处理异常', String(data.pendingReviewCount || 0),
+                        '全部时间累计，需人工核实', 'danger')
+                ]);
+
+                const providers = Array.isArray(data.providers) ? data.providers : [];
+                if (providers.length > 0) {
+                    const col = Shop.el('div', 'col-12');
+                    const card = Shop.el('div', 'card');
+                    const body = Shop.el('div', 'card-body');
+                    body.appendChild(Shop.el('div', 'text-muted small mb-2', '渠道汇总'));
+                    const row = Shop.el('div', 'row g-2');
+                    providers.forEach(function (item) {
+                        const providerCol = Shop.el('div', 'col-12 col-md-6 col-xl-3');
+                        providerCol.appendChild(Shop.el('div', 'fw-semibold', item.provider || '未知渠道'));
+                        providerCol.appendChild(Shop.el('div', 'small text-muted',
+                            '收款 ' + Shop.money(item.paidAmount) + ' / ' + (item.paidCount || 0) + ' 笔'));
+                        providerCol.appendChild(Shop.el('div', 'small text-muted',
+                            '退款 ' + Shop.money(item.refundedAmount) + ' / ' + (item.refundedCount || 0) + ' 笔'));
+                        row.appendChild(providerCol);
+                    });
+                    body.appendChild(row);
+                    card.appendChild(body);
+                    col.appendChild(card);
+                    summaryCards.appendChild(col);
+                }
+            }
+
+            async function loadPayments() {
+                Shop.clear(paymentList);
+                paymentList.appendChild(Shop.el('div', 'loading-state', '正在加载支付单...'));
+                listHint.textContent = '';
+                try {
+                    const params = filters();
+                    params.limit = 100;
+                    const data = await Shop.api('/admin/payment/list', { params: params });
+                    renderPayments(Array.isArray(data) ? data : []);
+                    listHint.textContent = '最多展示最近 100 笔，导出可获取更多记录';
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                        Shop.clear(paymentList);
+                        paymentList.appendChild(Shop.el('div', 'empty-state', '支付单加载失败'));
+                    }
+                }
+            }
+
+            function reviewText(payment) {
+                if (Number(payment.status) !== 3) {
+                    return '—';
+                }
+                return Number(payment.reviewStatus) === 1 ? '已处理' : '待处理';
+            }
+
+            function renderPayments(payments) {
+                Shop.clear(paymentList);
+                if (payments.length === 0) {
+                    paymentList.appendChild(Shop.el('div', 'empty-state', '没有符合条件的支付单'));
+                    return;
+                }
+                const responsive = Shop.el('div', 'table-responsive');
+                const table = Shop.el('table', 'table table-sm table-hover align-middle ops-table mb-0');
+                const thead = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                ['支付单号', '订单号', '渠道', '金额', '状态', '渠道流水号', '创建时间', '处理', '操作']
+                    .forEach(function (label) {
+                        const th = Shop.el('th', 'text-nowrap', label);
+                        th.scope = 'col';
+                        headRow.appendChild(th);
+                    });
+                thead.appendChild(headRow);
+                table.appendChild(thead);
+
+                const tbody = document.createElement('tbody');
+                payments.forEach(function (payment) {
+                    const row = document.createElement('tr');
+                    row.appendChild(Shop.el('td', 'ops-payment-no', payment.paymentNo || '—'));
+                    row.appendChild(Shop.el('td', null, payment.orderNo || '—'));
+                    row.appendChild(Shop.el('td', null, payment.provider || '—'));
+                    row.appendChild(Shop.el('td', 'text-nowrap', Shop.money(payment.amount)));
+                    row.appendChild(Shop.el('td', 'text-nowrap', payment.statusText || '未知状态'));
+                    row.appendChild(Shop.el('td', 'ops-trade-no', payment.channelTradeNo || '—'));
+                    row.appendChild(Shop.el('td', 'text-nowrap', Shop.formatDate(payment.createTime)));
+                    row.appendChild(Shop.el('td', 'text-nowrap', reviewText(payment)));
+
+                    const actions = Shop.el('td', 'text-nowrap');
+                    const detailButton = Shop.el('button', 'btn btn-outline-secondary btn-sm me-1', '详情');
+                    detailButton.type = 'button';
+                    detailButton.addEventListener('click', function () {
+                        loadDetail(payment.paymentNo, detailButton);
+                    });
+                    actions.appendChild(detailButton);
+                    if (Number(payment.status) === 3 && Number(payment.reviewStatus) !== 1) {
+                        const reviewButton = Shop.el('button', 'btn btn-outline-success btn-sm', '标记已处理');
+                        reviewButton.type = 'button';
+                        reviewButton.addEventListener('click', function () {
+                            reviewPayment(payment, reviewButton);
+                        });
+                        actions.appendChild(reviewButton);
+                    }
+                    row.appendChild(actions);
+                    tbody.appendChild(row);
+                });
+                table.appendChild(tbody);
+                responsive.appendChild(table);
+                paymentList.appendChild(responsive);
+            }
+
+            async function loadDetail(paymentNo, button) {
+                Shop.clearMessages('#pageMessage');
+                detailPanel.hidden = false;
+                Shop.clear(detailBody);
+                detailBody.appendChild(Shop.el('div', 'loading-state', '正在加载详情...'));
+                Shop.setBusy(button, true, '加载中...');
+                try {
+                    const data = await Shop.api('/admin/payment/detail', {
+                        params: { paymentNo: paymentNo }
+                    });
+                    renderDetail(data || {});
+                    detailPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                        Shop.clear(detailBody);
+                        detailBody.appendChild(Shop.el('div', 'text-muted', '详情加载失败'));
+                    }
+                } finally {
+                    Shop.setBusy(button, false);
+                }
+            }
+
+            function createDetailRow(label, value) {
+                const row = document.createElement('div');
+                row.className = 'col-12 col-md-6';
+                row.appendChild(Shop.el('span', 'text-muted small', label + '：'));
+                row.appendChild(Shop.el('span', null, value || '—'));
+                return row;
+            }
+
+            function renderDetail(data) {
+                const payment = data.payment || {};
+                Shop.clear(detailBody);
+                const grid = Shop.el('div', 'row g-2 mb-3');
+                Shop.appendAll(grid, [
+                    createDetailRow('支付单号', payment.paymentNo),
+                    createDetailRow('订单号', payment.orderNo),
+                    createDetailRow('渠道', payment.provider),
+                    createDetailRow('金额', Shop.money(payment.amount)),
+                    createDetailRow('状态', payment.statusText),
+                    createDetailRow('渠道流水号', payment.channelTradeNo),
+                    createDetailRow('支付时间', Shop.formatDate(payment.paidTime)),
+                    createDetailRow('创建时间', Shop.formatDate(payment.createTime)),
+                    createDetailRow('处理状态', reviewText(payment)),
+                    createDetailRow('处理备注', payment.reviewRemark),
+                    createDetailRow('处理人 ID', payment.reviewedBy === null || payment.reviewedBy === undefined
+                        ? '' : String(payment.reviewedBy)),
+                    createDetailRow('处理时间', Shop.formatDate(payment.reviewedTime))
+                ]);
+                detailBody.appendChild(grid);
+
+                detailBody.appendChild(Shop.el('div', 'fw-semibold mb-2', '回调审计记录'));
+                const logs = Array.isArray(data.notifyLogs) ? data.notifyLogs : [];
+                if (logs.length === 0) {
+                    detailBody.appendChild(Shop.el('div', 'text-muted small', '暂无回调记录'));
+                    return;
+                }
+                const responsive = Shop.el('div', 'table-responsive');
+                const table = Shop.el('table', 'table table-sm align-middle mb-0');
+                const thead = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                ['时间', '处理结果', '验签', '渠道状态', '金额', '渠道流水号', '原始参数'].forEach(function (label) {
+                    const th = Shop.el('th', 'text-nowrap', label);
+                    th.scope = 'col';
+                    headRow.appendChild(th);
+                });
+                thead.appendChild(headRow);
+                table.appendChild(thead);
+                const tbody = document.createElement('tbody');
+                logs.forEach(function (log) {
+                    const row = document.createElement('tr');
+                    row.appendChild(Shop.el('td', 'text-nowrap', Shop.formatDate(log.createTime)));
+                    row.appendChild(Shop.el('td', null, log.processResult || '—'));
+                    row.appendChild(Shop.el('td', null, Number(log.signVerified) === 1 ? '通过' : '未通过'));
+                    row.appendChild(Shop.el('td', null, log.tradeStatus || '—'));
+                    row.appendChild(Shop.el('td', null, log.totalAmount || '—'));
+                    row.appendChild(Shop.el('td', 'ops-trade-no', log.channelTradeNo || '—'));
+                    const rawCell = document.createElement('td');
+                    const raw = Shop.el('code', 'ops-log-raw small', log.rawParams || '—');
+                    rawCell.appendChild(raw);
+                    row.appendChild(rawCell);
+                    tbody.appendChild(row);
+                });
+                table.appendChild(tbody);
+                responsive.appendChild(table);
+                detailBody.appendChild(responsive);
+            }
+
+            async function reviewPayment(payment, button) {
+                if (actionPending) {
+                    return;
+                }
+                const remark = window.prompt(
+                    '请输入处理备注（例如：已通过渠道退款 / 重复支付已线下退款）',
+                    '已核实并完成退款');
+                if (remark === null) {
+                    return;
+                }
+                if (!window.confirm('确认将支付单 ' + payment.paymentNo + ' 标记为已处理？')) {
+                    return;
+                }
+                actionPending = true;
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(button, true, '处理中...');
+                try {
+                    await Shop.api('/admin/payment/' + encodeURIComponent(payment.paymentNo) + '/review', {
+                        method: 'POST',
+                        data: { remark: remark }
+                    });
+                    Shop.showMessage('异常支付单已标记为已处理', 'success');
+                    await Promise.all([loadSummary(), loadPayments()]);
+                    if (!detailPanel.hidden && detailBody.querySelector('.row')) {
+                        await loadDetail(payment.paymentNo);
+                    }
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    actionPending = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                }
+            }
+
+            function exportCsv() {
+                const params = new URLSearchParams();
+                const values = filters();
+                Object.keys(values).forEach(function (key) {
+                    params.set(key, String(values[key]));
+                });
+                window.location.href = 'api/admin/payment/export?' + params.toString();
+            }
+
+            filterForm.addEventListener('submit', function (event) {
+                event.preventDefault();
+                Promise.all([loadSummary(), loadPayments()]);
+            });
+            document.getElementById('exportButton').addEventListener('click', exportCsv);
+            document.getElementById('closeDetail').addEventListener('click', function () {
+                detailPanel.hidden = true;
+                Shop.clear(detailBody);
+            });
+
+            initialize();
+        })();
+    </script>
+</body>
+</html>

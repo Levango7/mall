@@ -1,0 +1,11 @@
+target/
+.git/
+.idea/
+.vscode/
+.local/
+logs/
+*.log
+*.pem
+*.key
+.env
+deploy/nginx/certs/

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.UserAddressMapper">
+    <resultMap id="addressMap" type="com.example.ecommerce.entity.UserAddress">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="recipient_name" property="recipientName"/>
+        <result column="phone" property="phone"/>
+        <result column="address" property="address"/>
+        <result column="is_default" property="isDefault"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <select id="findActiveByUserId" resultMap="addressMap">
+        SELECT * FROM user_address
+        WHERE user_id = #{userId} AND status = 1
+        ORDER BY is_default DESC, create_time DESC, id DESC
+    </select>
+
+    <select id="findByIdAndUserId" resultMap="addressMap">
+        SELECT * FROM user_address
+        WHERE id = #{id} AND user_id = #{userId} AND status = 1
+    </select>
+
+    <select id="findDefaultByUserId" resultMap="addressMap">
+        SELECT * FROM user_address
+        WHERE user_id = #{userId} AND status = 1 AND is_default = TRUE
+        LIMIT 1
+    </select>
+
+    <select id="countActiveByUserId" resultType="int">
+        SELECT COUNT(*) FROM user_address WHERE user_id = #{userId} AND status = 1
+    </select>
+
+    <update id="clearDefault">
+        UPDATE user_address
+        SET is_default = FALSE, update_time = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND status = 1 AND is_default = TRUE
+    </update>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.UserAddress"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO user_address (user_id, recipient_name, phone, address, is_default,
+                                  status, create_time, update_time)
+        VALUES (#{userId}, #{recipientName}, #{phone}, #{address}, COALESCE(#{isDefault}, FALSE),
+                1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="update" parameterType="com.example.ecommerce.entity.UserAddress">
+        UPDATE user_address
+        SET recipient_name = #{recipientName},
+            phone = #{phone},
+            address = #{address},
+            is_default = COALESCE(#{isDefault}, is_default),
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND user_id = #{userId} AND status = 1
+    </update>
+
+    <update id="softDelete">
+        UPDATE user_address
+        SET status = 0, is_default = FALSE, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND user_id = #{userId} AND status = 1
+    </update>
+
+    <update id="setDefault">
+        UPDATE user_address
+        SET is_default = TRUE, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND user_id = #{userId} AND status = 1
+    </update>
+</mapper>

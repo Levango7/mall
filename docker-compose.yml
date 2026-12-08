@@ -1,0 +1,114 @@
+# 生产化编排模板：PostgreSQL + 应用 + Nginx TLS 终止
+# 1. 复制 .env.example 为 .env 并填写口令与支付渠道配置
+# 2. 将证书放到 deploy/nginx/certs/fullchain.pem 与 privkey.pem
+# 3. docker compose up -d --build
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-ecommerce}
+      POSTGRES_USER: ${DB_USER:-ecommerce}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?请在 .env 中配置 DB_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-ecommerce} -d ${DB_NAME:-ecommerce}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - ecommerce
+
+  app:
+    build: .
+    image: ecommerce-app:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-ecommerce}
+      DB_USER: ${DB_USER:-ecommerce}
+      DB_PASSWORD: ${DB_PASSWORD:?请在 .env 中配置 DB_PASSWORD}
+      SERVER_PORT: "8080"
+      # 经 Nginx TLS 终止，Session Cookie 必须仅通过 HTTPS 发送
+      APP_COOKIE_SECURE: "true"
+      APP_CSRF_ENABLED: "true"
+      # 生产必须显式指定支付渠道，避免缺凭证时静默回退到模拟网关
+      APP_PAYMENT_PROVIDER: ${APP_PAYMENT_PROVIDER:?请显式配置 APP_PAYMENT_PROVIDER}
+      APP_PAYMENT_DEFAULT_PROVIDER: ${APP_PAYMENT_DEFAULT_PROVIDER:-}
+      APP_PAYMENT_NOTIFY_URL: ${APP_PAYMENT_NOTIFY_URL:-}
+      APP_PAYMENT_RETURN_URL: ${APP_PAYMENT_RETURN_URL:-}
+      APP_PAYMENT_EXPIRE_MINUTES: ${APP_PAYMENT_EXPIRE_MINUTES:-30}
+      APP_ORDER_TIMEOUT_MINUTES: ${APP_ORDER_TIMEOUT_MINUTES:-30}
+      APP_DEMO_ADMIN_ENABLED: ${APP_DEMO_ADMIN_ENABLED:-false}
+      APP_DEMO_ADMIN_PASSWORD: ${APP_DEMO_ADMIN_PASSWORD:-}
+      # 支付密钥建议放 ./secrets 并只配置 *_PATH，避免密钥进入环境变量与日志
+      ALIPAY_GATEWAY: ${ALIPAY_GATEWAY:-https://openapi.alipay.com/gateway.do}
+      ALIPAY_APP_ID: ${ALIPAY_APP_ID:-}
+      ALIPAY_PRIVATE_KEY_PATH: ${ALIPAY_PRIVATE_KEY_PATH:-}
+      ALIPAY_PUBLIC_KEY_PATH: ${ALIPAY_PUBLIC_KEY_PATH:-}
+      WECHAT_APP_ID: ${WECHAT_APP_ID:-}
+      WECHAT_MCH_ID: ${WECHAT_MCH_ID:-}
+      WECHAT_MERCHANT_SERIAL_NO: ${WECHAT_MERCHANT_SERIAL_NO:-}
+      WECHAT_PRIVATE_KEY_PATH: ${WECHAT_PRIVATE_KEY_PATH:-}
+      WECHAT_PUBLIC_KEY_ID: ${WECHAT_PUBLIC_KEY_ID:-}
+      WECHAT_PLATFORM_SERIAL_NO: ${WECHAT_PLATFORM_SERIAL_NO:-}
+      WECHAT_PUBLIC_KEY_PATH: ${WECHAT_PUBLIC_KEY_PATH:-}
+      WECHAT_API_V3_KEY_PATH: ${WECHAT_API_V3_KEY_PATH:-}
+      WECHAT_NOTIFY_URL: ${WECHAT_NOTIFY_URL:-}
+      WECHAT_RETURN_URL: ${WECHAT_RETURN_URL:-}
+      DOUYIN_APP_ID: ${DOUYIN_APP_ID:-}
+      DOUYIN_MCH_ID: ${DOUYIN_MCH_ID:-}
+      DOUYIN_MERCHANT_SERIAL_NO: ${DOUYIN_MERCHANT_SERIAL_NO:-}
+      DOUYIN_PLATFORM_SERIAL_NO: ${DOUYIN_PLATFORM_SERIAL_NO:-}
+      DOUYIN_PRIVATE_KEY_PATH: ${DOUYIN_PRIVATE_KEY_PATH:-}
+      DOUYIN_PUBLIC_KEY_PATH: ${DOUYIN_PUBLIC_KEY_PATH:-}
+      DOUYIN_ENCRYPT_KEY_PATH: ${DOUYIN_ENCRYPT_KEY_PATH:-}
+      DOUYIN_NOTIFY_URL: ${DOUYIN_NOTIFY_URL:-}
+      DOUYIN_RETURN_URL: ${DOUYIN_RETURN_URL:-}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75.0 -Duser.timezone=Asia/Shanghai}
+    volumes:
+      - ./secrets:/run/secrets:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/ecommerce/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    networks:
+      - ecommerce
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./deploy/nginx/certs:/etc/nginx/certs:ro
+      - nginx-logs:/var/log/nginx
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - ecommerce
+
+volumes:
+  pgdata:
+  nginx-logs:
+
+networks:
+  ecommerce:
+    driver: bridge

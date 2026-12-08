@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.RefundItemMapper">
+    <resultMap id="refundItemMap" type="com.example.ecommerce.entity.RefundItem">
+        <id column="id" property="id"/>
+        <result column="refund_id" property="refundId"/>
+        <result column="order_item_id" property="orderItemId"/>
+        <result column="quantity" property="quantity"/>
+        <result column="gross_amount" property="grossAmount"/>
+        <result column="discount_amount" property="discountAmount"/>
+        <result column="refund_amount" property="refundAmount"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.RefundItem"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO refund_item (refund_id, order_item_id, quantity, gross_amount,
+                                 discount_amount, refund_amount, create_time)
+        VALUES (#{refundId}, #{orderItemId}, #{quantity}, #{grossAmount},
+                #{discountAmount}, #{refundAmount}, CURRENT_TIMESTAMP)
+    </insert>
+
+    <select id="findByRefundId" resultMap="refundItemMap">
+        SELECT * FROM refund_item WHERE refund_id = #{refundId} ORDER BY id
+    </select>
+
+    <select id="findByRefundIds" resultMap="refundItemMap">
+        SELECT * FROM refund_item WHERE refund_id IN
+        <foreach collection="refundIds" item="refundId" open="(" separator="," close=")">#{refundId}</foreach>
+        ORDER BY id
+    </select>
+
+    <select id="sumInflightQuantityByOrderItemId" resultType="int">
+        SELECT COALESCE(SUM(ri.quantity), 0)
+        FROM refund_item ri
+        JOIN refund r ON r.id = ri.refund_id
+        WHERE ri.order_item_id = #{orderItemId}
+          AND r.status IN (0, 1, 6, 7)
+    </select>
+    <select id="sumInflightQuantitiesByOrderId" resultType="java.util.HashMap">
+        SELECT ri.order_item_id AS "orderItemId", COALESCE(SUM(ri.quantity), 0) AS "quantity"
+        FROM refund_item ri
+        JOIN refund r ON r.id = ri.refund_id
+        JOIN order_item oi ON oi.id = ri.order_item_id
+        WHERE oi.order_id = #{orderId}
+          AND r.status IN (0, 1, 6, 7)
+        GROUP BY ri.order_item_id
+    </select>
+    <select id="sumInflightAmountsByOrderId" resultType="java.util.HashMap">
+        SELECT ri.order_item_id AS "orderItemId", COALESCE(SUM(ri.refund_amount), 0) AS "amount"
+        FROM refund_item ri
+        JOIN refund r ON r.id = ri.refund_id
+        JOIN order_item oi ON oi.id = ri.order_item_id
+        WHERE oi.order_id = #{orderId}
+          AND r.status IN (0, 1, 6, 7)
+        GROUP BY ri.order_item_id
+    </select>
+</mapper>

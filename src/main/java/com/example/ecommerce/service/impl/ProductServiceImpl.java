@@ -1,18 +1,32 @@
 package com.example.ecommerce.service.impl;
 
+import com.example.ecommerce.common.BusinessException;
+import com.example.ecommerce.dto.PageView;
 import com.example.ecommerce.entity.Product;
+import com.example.ecommerce.mapper.CategoryMapper;
 import com.example.ecommerce.mapper.ProductMapper;
+import com.example.ecommerce.mapper.ProductSkuMapper;
 import com.example.ecommerce.service.ProductService;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Service
 public class ProductServiceImpl implements ProductService {
+    private static final int MAX_PAGE_SIZE = 100;
 
-    @Autowired
-    private ProductMapper productMapper;
+    private final ProductMapper productMapper;
+    private final ProductSkuMapper productSkuMapper;
+    private final CategoryMapper categoryMapper;
+
+    public ProductServiceImpl(ProductMapper productMapper, ProductSkuMapper productSkuMapper,
+                              CategoryMapper categoryMapper) {
+        this.productMapper = productMapper;
+        this.productSkuMapper = productSkuMapper;
+        this.categoryMapper = categoryMapper;
+    }
 
     @Override
     public Product findById(Long id) {
@@ -25,18 +39,170 @@ public class ProductServiceImpl implements ProductService {
     }
 
     @Override
-    public void add(Product product) {
-        product.setStatus(1); // 默认上架
+    public PageView<Product> findPage(String keyword, Integer categoryId, Integer status,
+                                      int page, int size) {
+        if (page < 1) {
+            throw BusinessException.badRequest("页码必须大于 0");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw BusinessException.badRequest("每页数量应在 1-100 之间");
+        }
+        if (status != null && status != 0 && status != 1) {
+            throw BusinessException.badRequest("商品状态不正确");
+        }
+        String normalizedKeyword = keyword == null ? null : keyword.trim();
+        if (normalizedKeyword != null && normalizedKeyword.isEmpty()) {
+            normalizedKeyword = null;
+        }
+        long total = productMapper.countPage(normalizedKeyword, categoryId, status);
+        List<Product> items = productMapper.findPage(normalizedKeyword, categoryId, status,
+                (page - 1) * size, size);
+        return new PageView<>(items, page, size, total);
+    }
+
+    @Override
+    @Transactional
+    public Product add(Product product) {
+        if (product == null) {
+            throw BusinessException.badRequest("商品信息不能为空");
+        }
+        String name = normalizeName(product.getName());
+        BigDecimal price = requirePrice(product.getPrice());
+        Integer stock = requireStock(product.getStock());
+        Integer categoryId = requireCategory(product.getCategoryId());
+        String description = normalizeDescription(product.getDescription());
+        String image = normalizeImage(product.getImage());
+        int status = normalizeStatus(product.getStatus(), 1);
+
+        product.setName(name);
+        product.setDescription(description);
+        product.setPrice(price);
+        product.setStock(stock);
+        product.setCategoryId(categoryId);
+        product.setImage(image);
+        product.setStatus(status);
+        // 新建商品默认单规格；多规格必须通过 SKU 配置接口启用
+        product.setHasSku(false);
         productMapper.insert(product);
+        return productMapper.findById(product.getId());
     }
 
     @Override
+    @Transactional
     public void update(Product product) {
-        productMapper.update(product);
+        if (product == null || product.getId() == null) {
+            throw BusinessException.badRequest("商品 ID 不能为空");
+        }
+        Product existing = productMapper.findById(product.getId());
+        if (existing == null) {
+            throw BusinessException.notFound("商品不存在");
+        }
+
+        existing.setName(normalizeName(product.getName() == null ? existing.getName() : product.getName()));
+        existing.setDescription(normalizeDescription(
+                product.getDescription() == null ? existing.getDescription() : product.getDescription()));
+        if (product.getCategoryId() != null) {
+            existing.setCategoryId(requireCategory(product.getCategoryId()));
+        }
+        if (product.getStatus() != null) {
+            existing.setStatus(normalizeStatus(product.getStatus(), existing.getStatus()));
+        }
+        if (product.getImage() != null) {
+            existing.setImage(normalizeImage(product.getImage()));
+        }
+        // 多规格商品的价格与库存以 SKU 为准，不允许通过商品表单覆盖
+        if (!Boolean.TRUE.equals(existing.getHasSku())) {
+            if (product.getPrice() != null) {
+                existing.setPrice(requirePrice(product.getPrice()));
+            }
+            if (product.getStock() != null) {
+                existing.setStock(requireStock(product.getStock()));
+            }
+        }
+        productMapper.update(existing);
     }
 
     @Override
+    @Transactional
     public void delete(Long id) {
+        Product existing = productMapper.findById(id);
+        if (existing == null) {
+            throw BusinessException.notFound("商品不存在");
+        }
+        if (productSkuMapper.countByProductId(id) > 0) {
+            productMapper.updateStatus(id, 0);
+            return;
+        }
         productMapper.delete(id);
+    }
+
+    private String normalizeName(String name) {
+        String value = name == null ? "" : name.trim();
+        if (value.isEmpty()) {
+            throw BusinessException.badRequest("商品名称不能为空");
+        }
+        if (value.length() > 100) {
+            throw BusinessException.badRequest("商品名称不能超过 100 个字符");
+        }
+        return value;
+    }
+
+    private String normalizeDescription(String description) {
+        String value = description == null ? "" : description.trim();
+        if (value.length() > 500) {
+            throw BusinessException.badRequest("商品描述不能超过 500 个字符");
+        }
+        return value;
+    }
+
+    private String normalizeImage(String image) {
+        if (image == null) {
+            return null;
+        }
+        String value = image.trim();
+        if (value.length() > 500) {
+            throw BusinessException.badRequest("商品图片地址不能超过 500 个字符");
+        }
+        return value.isEmpty() ? null : value;
+    }
+
+    private BigDecimal requirePrice(BigDecimal price) {
+        if (price == null) {
+            throw BusinessException.badRequest("商品价格不能为空");
+        }
+        if (price.compareTo(BigDecimal.ZERO) < 0) {
+            throw BusinessException.badRequest("商品价格不能为负数");
+        }
+        return price;
+    }
+
+    private Integer requireStock(Integer stock) {
+        if (stock == null) {
+            throw BusinessException.badRequest("商品库存不能为空");
+        }
+        if (stock < 0) {
+            throw BusinessException.badRequest("商品库存不能为负数");
+        }
+        return stock;
+    }
+
+    private Integer requireCategory(Integer categoryId) {
+        if (categoryId == null) {
+            throw BusinessException.badRequest("请选择商品分类");
+        }
+        if (categoryMapper.findById(categoryId.longValue()) == null) {
+            throw BusinessException.badRequest("商品分类不存在");
+        }
+        return categoryId;
+    }
+
+    private int normalizeStatus(Integer status, Integer defaultStatus) {
+        if (status == null) {
+            return defaultStatus == null ? 1 : defaultStatus;
+        }
+        if (status != 0 && status != 1) {
+            throw BusinessException.badRequest("商品状态不正确");
+        }
+        return status;
     }
 }

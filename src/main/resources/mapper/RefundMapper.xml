@@ -11,6 +11,16 @@
         <result column="provider" property="provider"/>
         <result column="amount" property="amount"/>
         <result column="status" property="status"/>
+        <result column="refund_type" property="refundType"/>
+        <result column="itemized" property="itemized"/>
+        <result column="stock_restored" property="stockRestored"/>
+        <result column="return_recipient_name" property="returnRecipientName"/>
+        <result column="return_phone" property="returnPhone"/>
+        <result column="return_address" property="returnAddress"/>
+        <result column="return_shipping_company" property="returnShippingCompany"/>
+        <result column="return_shipping_no" property="returnShippingNo"/>
+        <result column="return_ship_time" property="returnShipTime"/>
+        <result column="return_receive_time" property="returnReceiveTime"/>
         <result column="reason" property="reason"/>
         <result column="audit_remark" property="auditRemark"/>
         <result column="channel_trade_no" property="channelTradeNo"/>
@@ -23,6 +33,8 @@
 
     <sql id="refundColumns">
         id, refund_no, payment_id, payment_no, order_id, user_id, provider, amount, status,
+        refund_type, itemized, stock_restored, return_recipient_name, return_phone, return_address,
+        return_shipping_company, return_shipping_no, return_ship_time, return_receive_time,
         reason, audit_remark, channel_trade_no, channel_refund_no, apply_time, finish_time,
         create_time, update_time
     </sql>
@@ -37,14 +49,14 @@
 
     <select id="findInflightByPaymentId" resultMap="refundMap">
         SELECT <include refid="refundColumns"/> FROM refund
-        WHERE payment_id = #{paymentId} AND status IN (0, 1)
+        WHERE payment_id = #{paymentId} AND status IN (0, 1, 6, 7)
         ORDER BY id DESC
         LIMIT 1
     </select>
 
     <select id="sumReservedAmountByPaymentId" resultType="java.math.BigDecimal">
         SELECT COALESCE(SUM(amount), 0) FROM refund
-        WHERE payment_id = #{paymentId} AND status IN (0, 1, 2)
+        WHERE payment_id = #{paymentId} AND status IN (0, 1, 2, 6, 7)
     </select>
 
     <select id="sumSuccessAmountByPaymentId" resultType="java.math.BigDecimal">
@@ -62,16 +74,18 @@
     </select>
 
     <select id="countInflightByOrderId" resultType="int">
-        SELECT COUNT(*) FROM refund WHERE order_id = #{orderId} AND status IN (0, 1)
+        SELECT COUNT(*) FROM refund WHERE order_id = #{orderId} AND status IN (0, 1, 6, 7)
     </select>
 
     <insert id="insert" parameterType="com.example.ecommerce.entity.Refund"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO refund (refund_no, payment_id, payment_no, order_id, user_id, provider, amount,
-                            status, reason, audit_remark, channel_trade_no, channel_refund_no,
-                            apply_time, finish_time, create_time, update_time)
+                            status, refund_type, itemized, stock_restored, reason, audit_remark,
+                            channel_trade_no, channel_refund_no, apply_time, finish_time,
+                            create_time, update_time)
         VALUES (#{refundNo}, #{paymentId}, #{paymentNo}, #{orderId}, #{userId}, #{provider}, #{amount},
-                #{status}, #{reason}, #{auditRemark}, #{channelTradeNo}, #{channelRefundNo},
+                #{status}, COALESCE(#{refundType}, 1), COALESCE(#{itemized}, FALSE), FALSE,
+                #{reason}, #{auditRemark}, #{channelTradeNo}, #{channelRefundNo},
                 CURRENT_TIMESTAMP, #{finishTime}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     </insert>
 
@@ -100,6 +114,43 @@
         SET status = 4, audit_remark = #{auditRemark},
             finish_time = CURRENT_TIMESTAMP, update_time = CURRENT_TIMESTAMP
         WHERE refund_no = #{refundNo} AND status = 0
+    </update>
+
+    <update id="markWaitingReturnIfPending">
+        UPDATE refund
+        SET status = 6, audit_remark = #{auditRemark},
+            return_recipient_name = #{recipientName},
+            return_phone = #{recipientPhone},
+            return_address = #{returnAddress},
+            update_time = CURRENT_TIMESTAMP
+        WHERE refund_no = #{refundNo} AND status = 0 AND refund_type = 2
+    </update>
+
+    <update id="markReturnShippedIfWaiting">
+        UPDATE refund
+        SET status = 7, return_shipping_company = #{shippingCompany},
+            return_shipping_no = #{shippingNo}, return_ship_time = CURRENT_TIMESTAMP,
+            update_time = CURRENT_TIMESTAMP
+        WHERE refund_no = #{refundNo} AND status = 6
+    </update>
+
+    <update id="markReturnReceivedIfWaiting">
+        UPDATE refund
+        SET status = 1, return_receive_time = CURRENT_TIMESTAMP,
+            update_time = CURRENT_TIMESTAMP
+        WHERE refund_no = #{refundNo} AND status = 7
+    </update>
+
+    <update id="markStockRestoredIfNot">
+        UPDATE refund
+        SET stock_restored = TRUE, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND stock_restored = FALSE
+    </update>
+
+    <update id="updateRefundModeIfAbsent">
+        UPDATE "order"
+        SET refund_mode = #{refundMode}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{orderId} AND refund_mode IS NULL
     </update>
 
     <update id="markCancelledIfPending">

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>地址簿 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">地址簿</h1>
+                <p class="text-muted mb-0">维护常用收货地址，结算时可直接选择；下单仍会保存当次地址快照。</p>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="index.html">返回首页</a>
+        </div>
+        <div id="pageMessage"></div>
+
+        <div class="row g-4">
+            <div class="col-lg-5">
+                <section class="checkout-card p-3 p-md-4" aria-labelledby="addressFormTitle">
+                    <h2 class="h5 mb-3" id="addressFormTitle">新增地址</h2>
+                    <form id="addressForm">
+                        <input type="hidden" id="addressId">
+                        <div class="mb-3">
+                            <label for="recipientName" class="form-label">收件人姓名</label>
+                            <input type="text" class="form-control" id="recipientName" maxlength="50" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="phone" class="form-label">联系电话</label>
+                            <input type="tel" class="form-control" id="phone" maxlength="20"
+                                   pattern="[0-9+\- ]{6,20}" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="address" class="form-label">收货地址</label>
+                            <textarea class="form-control" id="address" rows="3" maxlength="200" required></textarea>
+                        </div>
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="isDefault">
+                            <label class="form-check-label" for="isDefault">设为默认地址</label>
+                        </div>
+                        <div id="formMessage"></div>
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary flex-grow-1" id="saveBtn">保存地址</button>
+                            <button type="button" class="btn btn-outline-secondary" id="cancelEditBtn" hidden>取消编辑</button>
+                        </div>
+                    </form>
+                </section>
+            </div>
+
+            <div class="col-lg-7">
+                <section class="checkout-card p-3 p-md-4" aria-labelledby="addressListTitle">
+                    <h2 class="h5 mb-3" id="addressListTitle">我的地址</h2>
+                    <div id="listMessage"></div>
+                    <div id="addressList" class="d-grid gap-3">
+                        <div class="loading-state">正在加载地址...</div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const form = document.getElementById('addressForm');
+            const formTitle = document.getElementById('addressFormTitle');
+            const addressIdInput = document.getElementById('addressId');
+            const nameInput = document.getElementById('recipientName');
+            const phoneInput = document.getElementById('phone');
+            const addressInput = document.getElementById('address');
+            const defaultInput = document.getElementById('isDefault');
+            const saveBtn = document.getElementById('saveBtn');
+            const cancelBtn = document.getElementById('cancelEditBtn');
+            const listContainer = document.getElementById('addressList');
+
+            let submitting = false;
+            let addresses = [];
+
+            function resetForm() {
+                form.reset();
+                addressIdInput.value = '';
+                formTitle.textContent = '新增地址';
+                saveBtn.textContent = '保存地址';
+                cancelBtn.hidden = true;
+                Shop.clearMessages('#formMessage');
+            }
+
+            function startEdit(address) {
+                addressIdInput.value = String(address.id);
+                nameInput.value = address.recipientName || '';
+                phoneInput.value = address.phone || '';
+                addressInput.value = address.address || '';
+                defaultInput.checked = address.isDefault === true;
+                formTitle.textContent = '编辑地址';
+                saveBtn.textContent = '保存修改';
+                cancelBtn.hidden = false;
+                Shop.clearMessages('#formMessage');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+
+            function actionButton(label, className, handler) {
+                const button = Shop.el('button', 'btn btn-sm ' + className, label);
+                button.type = 'button';
+                button.addEventListener('click', handler);
+                return button;
+            }
+
+            function renderList() {
+                Shop.clear(listContainer);
+                if (addresses.length === 0) {
+                    listContainer.appendChild(Shop.el('div', 'empty-state', '还没有保存地址，先在左侧新增一个吧。'));
+                    return;
+                }
+                addresses.forEach(function (address) {
+                    const card = Shop.el('div', 'border rounded p-3 address-card');
+                    const header = Shop.el('div', 'd-flex flex-wrap align-items-center gap-2 mb-2');
+                    header.appendChild(Shop.el('span', 'fw-semibold', address.recipientName || '未命名收件人'));
+                    if (address.isDefault === true) {
+                        header.appendChild(Shop.el('span', 'badge text-bg-primary', '默认'));
+                    }
+                    header.appendChild(Shop.el('span', 'text-muted small', address.phone || ''));
+                    card.appendChild(header);
+                    card.appendChild(Shop.el('p', 'mb-3', address.address || ''));
+
+                    const actions = Shop.el('div', 'd-flex flex-wrap gap-2');
+                    if (address.isDefault !== true) {
+                        actions.appendChild(actionButton('设为默认', 'btn-outline-primary', function () {
+                            setDefault(address.id);
+                        }));
+                    }
+                    actions.appendChild(actionButton('编辑', 'btn-outline-secondary', function () {
+                        startEdit(address);
+                    }));
+                    actions.appendChild(actionButton('删除', 'btn-outline-danger', function () {
+                        removeAddress(address);
+                    }));
+                    card.appendChild(actions);
+                    listContainer.appendChild(card);
+                });
+            }
+
+            async function loadAddresses() {
+                try {
+                    const data = await Shop.api('/user/address/list');
+                    addresses = Array.isArray(data) ? data : [];
+                    renderList();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#listMessage');
+                    }
+                    addresses = [];
+                    renderList();
+                }
+            }
+
+            async function setDefault(addressId) {
+                Shop.clearMessages('#listMessage');
+                try {
+                    await Shop.api('/user/address/default/' + encodeURIComponent(addressId), { method: 'POST' });
+                    Shop.showMessage('默认地址已更新', 'success', '#listMessage');
+                    await loadAddresses();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#listMessage');
+                    }
+                }
+            }
+
+            async function removeAddress(address) {
+                if (!window.confirm('确定删除该地址吗？')) {
+                    return;
+                }
+                Shop.clearMessages('#listMessage');
+                try {
+                    await Shop.api('/user/address/delete/' + encodeURIComponent(address.id), { method: 'DELETE' });
+                    if (String(address.id) === addressIdInput.value) {
+                        resetForm();
+                    }
+                    Shop.showMessage('地址已删除', 'success', '#listMessage');
+                    await loadAddresses();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#listMessage');
+                    }
+                }
+            }
+
+            form.addEventListener('submit', async function (event) {
+                event.preventDefault();
+                if (submitting || !form.reportValidity()) {
+                    return;
+                }
+                submitting = true;
+                Shop.clearMessages('#formMessage');
+                Shop.setBusy(saveBtn, true, '保存中...');
+                try {
+                    const payload = {
+                        recipientName: nameInput.value.trim(),
+                        phone: phoneInput.value.trim(),
+                        address: addressInput.value.trim(),
+                        isDefault: defaultInput.checked
+                    };
+                    const addressId = addressIdInput.value;
+                    let successMessage;
+                    if (addressId) {
+                        await Shop.api('/user/address/update/' + encodeURIComponent(addressId), {
+                            method: 'PUT',
+                            data: payload
+                        });
+                        successMessage = '地址已更新';
+                    } else {
+                        await Shop.api('/user/address/add', { method: 'POST', data: payload });
+                        successMessage = '地址已保存';
+                    }
+                    resetForm();
+                    Shop.showMessage(successMessage, 'success', '#formMessage');
+                    await loadAddresses();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#formMessage');
+                    }
+                } finally {
+                    submitting = false;
+                    Shop.setBusy(saveBtn, false);
+                }
+            });
+
+            cancelBtn.addEventListener('click', resetForm);
+
+            Shop.requireUser('address').then(function () {
+                loadAddresses();
+            }).catch(function (error) {
+                if (error.status !== 401 && !error.redirected) {
+                    Shop.reportError(error, '#pageMessage');
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

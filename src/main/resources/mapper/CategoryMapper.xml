@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.CategoryMapper">
+    <resultMap id="categoryMap" type="com.example.ecommerce.entity.Category">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="sort_no" property="sortNo"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <select id="findActive" resultMap="categoryMap">
+        SELECT * FROM category WHERE status = 1 ORDER BY sort_no, id
+    </select>
+
+    <select id="findAll" resultMap="categoryMap">
+        SELECT * FROM category ORDER BY sort_no, id
+    </select>
+
+    <select id="findById" resultMap="categoryMap">
+        SELECT * FROM category WHERE id = #{id}
+    </select>
+
+    <select id="findByName" resultMap="categoryMap">
+        SELECT * FROM category WHERE name = #{name}
+    </select>
+
+    <select id="countProducts" resultType="int">
+        SELECT COUNT(*) FROM product WHERE category_id = #{categoryId}
+    </select>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.Category"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO category (name, sort_no, status, create_time, update_time)
+        VALUES (#{name}, COALESCE(#{sortNo}, 0), COALESCE(#{status}, 1),
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="update" parameterType="com.example.ecommerce.entity.Category">
+        UPDATE category
+        SET name = #{name},
+            sort_no = COALESCE(#{sortNo}, sort_no),
+            status = COALESCE(#{status}, status),
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <delete id="delete" parameterType="java.lang.Long">
+        DELETE FROM category WHERE id = #{id}
+    </delete>
+</mapper>

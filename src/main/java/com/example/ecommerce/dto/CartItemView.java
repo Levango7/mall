@@ -6,6 +6,10 @@ public class CartItemView {
     private Long id;
     private Long userId;
     private Long productId;
+    private Long skuId;
+    private String skuCode;
+    private String skuSpec;
+    private String skuImage;
     private Integer quantity;
     private String productName;
     private BigDecimal price;
@@ -22,6 +26,14 @@ public class CartItemView {
     public void setUserId(Long userId) { this.userId = userId; }
     public Long getProductId() { return productId; }
     public void setProductId(Long productId) { this.productId = productId; }
+    public Long getSkuId() { return skuId; }
+    public void setSkuId(Long skuId) { this.skuId = skuId; }
+    public String getSkuCode() { return skuCode; }
+    public void setSkuCode(String skuCode) { this.skuCode = skuCode; }
+    public String getSkuSpec() { return skuSpec; }
+    public void setSkuSpec(String skuSpec) { this.skuSpec = skuSpec; }
+    public String getSkuImage() { return skuImage; }
+    public void setSkuImage(String skuImage) { this.skuImage = skuImage; }
     public Integer getQuantity() { return quantity; }
     public void setQuantity(Integer quantity) { this.quantity = quantity; }
     public String getProductName() { return productName; }

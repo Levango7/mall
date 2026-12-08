@@ -28,17 +28,69 @@
                     <div id="checkoutItems">
                         <div class="loading-state">正在加载结算商品...</div>
                     </div>
-                    <div class="border-top pt-3 mt-2 d-flex justify-content-between align-items-center">
-                        <span class="text-muted">订单总额</span>
-                        <span class="total-price" id="checkoutTotal">¥0.00</span>
-                    </div>
                     <p class="unavailable-reason mb-0 mt-2" id="availabilityHint" role="alert"></p>
+                    <div class="mt-3">
+                        <label for="couponSelect" class="form-label">优惠券</label>
+                        <select class="form-select" id="couponSelect" disabled>
+                            <option value="">正在加载优惠券...</option>
+                        </select>
+                        <p class="form-text mb-0" id="couponHint"></p>
+                    </div>
+                    <div class="border-top pt-3 mt-3">
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">商品总额</span>
+                            <span id="goodsTotal">¥0.00</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">优惠抵扣</span>
+                            <span class="text-danger" id="discountTotal">-¥0.00</span>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-muted">应付金额</span>
+                            <span class="total-price" id="checkoutTotal">¥0.00</span>
+                        </div>
+                    </div>
                 </section>
             </div>
 
             <div class="col-lg-5">
                 <section class="checkout-card p-3 p-md-4" aria-labelledby="recipientTitle">
                     <h2 class="h5 mb-3" id="recipientTitle">收件信息</h2>
+                    <div class="mb-3">
+                        <label for="addressSelect" class="form-label">从地址簿选择</label>
+                        <select class="form-select" id="addressSelect" disabled>
+                            <option value="">正在加载地址...</option>
+                        </select>
+                        <div class="form-text">选择后自动填入下方收件信息，仍可手动修改。</div>
+                    </div>
+                    <div class="mb-3">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="toggleNewAddress">
+                            新增地址
+                        </button>
+                    </div>
+                    <div class="border rounded p-3 mb-3" id="newAddressPanel" hidden>
+                        <h3 class="h6 mb-3">新增常用地址</h3>
+                        <div class="mb-2">
+                            <input type="text" class="form-control form-control-sm" id="newAddressName"
+                                   maxlength="50" placeholder="收件人姓名">
+                        </div>
+                        <div class="mb-2">
+                            <input type="tel" class="form-control form-control-sm" id="newAddressPhone"
+                                   maxlength="20" placeholder="联系电话">
+                        </div>
+                        <div class="mb-2">
+                            <textarea class="form-control form-control-sm" id="newAddressAddress"
+                                      rows="2" maxlength="200" placeholder="收货地址"></textarea>
+                        </div>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="newAddressDefault">
+                            <label class="form-check-label" for="newAddressDefault">设为默认地址</label>
+                        </div>
+                        <div id="newAddressMessage"></div>
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="saveNewAddressBtn">
+                            保存地址
+                        </button>
+                    </div>
                     <form id="checkoutForm">
                         <div class="mb-3">
                             <label for="recipientName" class="form-label">收件人姓名</label>
@@ -79,18 +131,284 @@
 
             const itemsContainer = document.getElementById('checkoutItems');
             const totalElement = document.getElementById('checkoutTotal');
+            const goodsElement = document.getElementById('goodsTotal');
+            const discountElement = document.getElementById('discountTotal');
+            const couponSelect = document.getElementById('couponSelect');
+            const couponHint = document.getElementById('couponHint');
             const availabilityHint = document.getElementById('availabilityHint');
             const checkoutForm = document.getElementById('checkoutForm');
             const submitButton = document.getElementById('submitOrderBtn');
             const nameInput = document.getElementById('recipientName');
             const phoneInput = document.getElementById('recipientPhone');
             const addressInput = document.getElementById('recipientAddress');
+            const addressSelect = document.getElementById('addressSelect');
+            const toggleNewAddressBtn = document.getElementById('toggleNewAddress');
+            const newAddressPanel = document.getElementById('newAddressPanel');
+            const newAddressName = document.getElementById('newAddressName');
+            const newAddressPhone = document.getElementById('newAddressPhone');
+            const newAddressAddress = document.getElementById('newAddressAddress');
+            const newAddressDefault = document.getElementById('newAddressDefault');
+            const saveNewAddressBtn = document.getElementById('saveNewAddressBtn');
+
+            let addressList = [];
+            let savingAddress = false;
 
             let checkoutItems = [];
             let allAvailable = false;
             let checkoutReady = false;
             let submitting = false;
             let succeeded = false;
+            let couponTrial = null;
+            let selectedCouponId = null;
+            let couponLoading = false;
+
+            function updateAmounts(goodsAmount, discountAmount, payableAmount) {
+                goodsElement.textContent = Shop.money(goodsAmount);
+                discountElement.textContent = '-' + Shop.money(discountAmount);
+                totalElement.textContent = Shop.money(payableAmount);
+            }
+
+            function resetCoupons(message) {
+                couponTrial = null;
+                selectedCouponId = null;
+                Shop.clear(couponSelect);
+                const option = document.createElement('option');
+                option.value = '';
+                option.textContent = '不使用优惠券';
+                couponSelect.appendChild(option);
+                couponSelect.disabled = false;
+                couponHint.textContent = message || '';
+            }
+
+            function couponLabel(coupon) {
+                const name = coupon.name || '优惠券';
+                if (Number(coupon.couponType) === 2) {
+                    const rate = Number(coupon.discountRate);
+                    const discountText = Number.isFinite(rate) ? (rate * 10).toFixed(1).replace(/\.0$/, '') + ' 折' : '折扣券';
+                    const maxText = coupon.maxDiscountAmount ? '，最高减 ' + Shop.money(coupon.maxDiscountAmount) : '';
+                    return name + '（' + discountText + maxText + '）';
+                }
+                const threshold = Number(coupon.thresholdAmount || 0);
+                const face = coupon.faceAmount !== null && coupon.faceAmount !== undefined
+                    ? Number(coupon.faceAmount) : 0;
+                return name + '（' + (threshold > 0 ? '满 ' + Shop.money(threshold) + ' 减 ' : '立减 ')
+                    + Shop.money(face) + '）';
+            }
+
+            function renderCoupons(trial) {
+                couponTrial = trial;
+                selectedCouponId = trial && trial.selectedCouponId ? trial.selectedCouponId : null;
+                Shop.clear(couponSelect);
+
+                const none = document.createElement('option');
+                none.value = '';
+                none.textContent = '不使用优惠券';
+                couponSelect.appendChild(none);
+
+                const coupons = trial && Array.isArray(trial.coupons) ? trial.coupons : [];
+                coupons.forEach(function (coupon) {
+                    const option = document.createElement('option');
+                    option.value = String(coupon.userCouponId);
+                    option.textContent = couponLabel(coupon)
+                        + (coupon.available === true ? '' : '（不可用：' + (coupon.unavailableReason || '不满足条件') + '）');
+                    option.disabled = coupon.available !== true;
+                    couponSelect.appendChild(option);
+                });
+                couponSelect.value = selectedCouponId === null ? '' : String(selectedCouponId);
+
+                const goods = trial ? trial.goodsAmount : 0;
+                const discount = trial ? trial.discountAmount : 0;
+                const payable = trial ? trial.payableAmount : goods;
+                updateAmounts(goods, discount, payable);
+
+                if (coupons.length === 0) {
+                    couponHint.textContent = '暂无可用优惠券，可前往领券中心领取。';
+                } else if (selectedCouponId !== null) {
+                    couponHint.textContent = '已自动选择优惠力度最大的优惠券，可在上方切换。';
+                } else {
+                    couponHint.textContent = '本次未使用优惠券。';
+                }
+                couponSelect.disabled = false;
+            }
+
+            async function loadCoupons(goodsAmount) {
+                if (!allAvailable || checkoutItems.length === 0) {
+                    resetCoupons('存在不可购买商品，暂时无法使用优惠券。');
+                    updateAmounts(goodsAmount, 0, goodsAmount);
+                    return;
+                }
+                couponLoading = true;
+                couponSelect.disabled = true;
+                couponHint.textContent = '正在加载可用优惠券...';
+                try {
+                    const trial = await Shop.api('/coupon/trial', {
+                        method: 'POST',
+                        data: { cartIds: requestedIds }
+                    });
+                    renderCoupons(trial);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        resetCoupons('优惠券加载失败，可不使用优惠券继续提交。');
+                        updateAmounts(goodsAmount, 0, goodsAmount);
+                    }
+                } finally {
+                    couponLoading = false;
+                }
+            }
+
+            async function changeCoupon() {
+                if (couponLoading || !couponTrial) {
+                    return;
+                }
+                const value = couponSelect.value;
+                if (!value) {
+                    selectedCouponId = null;
+                    updateAmounts(couponTrial.goodsAmount, 0, couponTrial.goodsAmount);
+                    couponHint.textContent = '本次未使用优惠券。';
+                    return;
+                }
+                couponLoading = true;
+                couponSelect.disabled = true;
+                couponHint.textContent = '正在重新试算...';
+                try {
+                    const trial = await Shop.api('/coupon/trial', {
+                        method: 'POST',
+                        data: { cartIds: requestedIds, userCouponId: Number(value) }
+                    });
+                    renderCoupons(trial);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                    const goodsAmount = couponTrial ? Number(couponTrial.goodsAmount) : 0;
+                    try {
+                        const trial = await Shop.api('/coupon/trial', {
+                            method: 'POST',
+                            data: { cartIds: requestedIds }
+                        });
+                        renderCoupons(trial);
+                    } catch (retryError) {
+                        resetCoupons('优惠券状态已变化，请重新选择。');
+                        updateAmounts(goodsAmount, 0, goodsAmount);
+                    }
+                } finally {
+                    couponLoading = false;
+                }
+            }
+
+            couponSelect.addEventListener('change', changeCoupon);
+
+            function fillRecipient(address) {
+                nameInput.value = address.recipientName || '';
+                phoneInput.value = address.phone || '';
+                addressInput.value = address.address || '';
+            }
+
+            function renderAddressOptions(selectedId) {
+                Shop.clear(addressSelect);
+                const manual = document.createElement('option');
+                manual.value = '';
+                manual.textContent = '手动填写（不使用地址簿）';
+                addressSelect.appendChild(manual);
+
+                addressList.forEach(function (address) {
+                    const option = document.createElement('option');
+                    option.value = String(address.id);
+                    option.textContent = (address.recipientName || '未命名收件人') + ' · '
+                        + (address.phone || '') + ' · ' + (address.address || '')
+                        + (address.isDefault === true ? '（默认）' : '');
+                    addressSelect.appendChild(option);
+                });
+
+                let target = null;
+                if (selectedId !== null && selectedId !== undefined) {
+                    target = addressList.find(function (address) {
+                        return String(address.id) === String(selectedId);
+                    }) || null;
+                }
+                if (!target) {
+                    target = addressList.find(function (address) {
+                        return address.isDefault === true;
+                    }) || addressList[0] || null;
+                }
+                addressSelect.value = target ? String(target.id) : '';
+                if (target) {
+                    fillRecipient(target);
+                }
+                addressSelect.disabled = false;
+            }
+
+            async function loadAddresses(selectedId) {
+                try {
+                    const data = await Shop.api('/user/address/list');
+                    addressList = Array.isArray(data) ? data : [];
+                    renderAddressOptions(selectedId);
+                } catch (error) {
+                    addressList = [];
+                    renderAddressOptions(null);
+                    if (error.status !== 401) {
+                        Shop.showMessage('地址簿加载失败，可直接手动填写收货信息。', 'warning', '#pageMessage');
+                    }
+                }
+            }
+
+            async function saveNewAddress() {
+                if (savingAddress) {
+                    return;
+                }
+                const payload = {
+                    recipientName: newAddressName.value.trim(),
+                    phone: newAddressPhone.value.trim(),
+                    address: newAddressAddress.value.trim(),
+                    isDefault: newAddressDefault.checked
+                };
+                if (!payload.recipientName || !payload.phone || !payload.address) {
+                    Shop.showMessage('请完整填写收件人、联系电话和收货地址', 'warning', '#newAddressMessage');
+                    return;
+                }
+                if (!/^[0-9+\- ]{6,20}$/.test(payload.phone)) {
+                    Shop.showMessage('联系电话格式不正确', 'warning', '#newAddressMessage');
+                    return;
+                }
+                savingAddress = true;
+                Shop.clearMessages('#newAddressMessage');
+                Shop.setBusy(saveNewAddressBtn, true, '保存中...');
+                try {
+                    const created = await Shop.api('/user/address/add', { method: 'POST', data: payload });
+                    newAddressName.value = '';
+                    newAddressPhone.value = '';
+                    newAddressAddress.value = '';
+                    newAddressDefault.checked = false;
+                    newAddressPanel.hidden = true;
+                    Shop.showMessage('地址已保存并填入收件信息', 'success', '#pageMessage');
+                    await loadAddresses(created && created.id ? created.id : null);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#newAddressMessage');
+                    }
+                } finally {
+                    savingAddress = false;
+                    Shop.setBusy(saveNewAddressBtn, false);
+                }
+            }
+
+            addressSelect.addEventListener('change', function () {
+                const selected = addressList.find(function (address) {
+                    return String(address.id) === addressSelect.value;
+                });
+                if (selected) {
+                    fillRecipient(selected);
+                }
+            });
+
+            toggleNewAddressBtn.addEventListener('click', function () {
+                newAddressPanel.hidden = !newAddressPanel.hidden;
+                if (!newAddressPanel.hidden) {
+                    newAddressName.focus();
+                }
+            });
+
+            saveNewAddressBtn.addEventListener('click', saveNewAddress);
 
             function setSubmitState() {
                 submitButton.disabled = submitting || succeeded || !checkoutReady
@@ -141,7 +459,8 @@
                 checkoutReady = false;
                 allAvailable = false;
                 checkoutItems = [];
-                totalElement.textContent = Shop.money(0);
+                updateAmounts(0, 0, 0);
+                resetCoupons('结算信息无效，暂时无法使用优惠券。');
                 availabilityHint.textContent = message || '请返回购物车重新选择商品。';
                 renderItems([]);
                 setSubmitState();
@@ -153,9 +472,12 @@
                     return;
                 }
 
-                nameInput.value = user && user.username ? String(user.username) : '';
-                phoneInput.value = user && user.phone ? String(user.phone) : '';
-                addressInput.value = user && user.address ? String(user.address) : '';
+                await loadAddresses();
+                if (!addressSelect.value) {
+                    nameInput.value = user && user.username ? String(user.username) : '';
+                    phoneInput.value = user && user.phone ? String(user.phone) : '';
+                    addressInput.value = user && user.address ? String(user.address) : '';
+                }
 
                 try {
                     const data = await Shop.api('/cart/checkout', {
@@ -198,6 +520,7 @@
                         availabilityHint.textContent = '';
                     }
                     setSubmitState();
+                    await loadCoupons(Number(data.totalAmount));
                 } catch (error) {
                     invalidSelection('结算信息加载失败，请返回购物车重试。');
                     if (error.status !== 401) {
@@ -236,7 +559,8 @@
                             recipientName: recipientName,
                             recipientPhone: recipientPhone,
                             recipientAddress: recipientAddress,
-                            idempotencyKey: idempotencyKey
+                            idempotencyKey: idempotencyKey,
+                            userCouponId: selectedCouponId === null ? undefined : selectedCouponId
                         }
                     });
                     const orderId = data && Shop.positiveId(data.orderId !== undefined ? data.orderId : data.id);

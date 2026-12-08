@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.RefundAttachmentMapper">
+    <resultMap id="refundAttachmentMap" type="com.example.ecommerce.entity.RefundAttachment">
+        <id column="id" property="id"/>
+        <result column="refund_id" property="refundId"/>
+        <result column="file_name" property="fileName"/>
+        <result column="file_url" property="fileUrl"/>
+        <result column="file_type" property="fileType"/>
+        <result column="file_size" property="fileSize"/>
+        <result column="uploader_id" property="uploaderId"/>
+        <result column="uploader_role" property="uploaderRole"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.RefundAttachment"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO refund_attachment (refund_id, file_name, file_url, file_type,
+                                       file_size, uploader_id, uploader_role, create_time)
+        VALUES (#{refundId}, #{fileName}, #{fileUrl}, #{fileType},
+                COALESCE(#{fileSize}, 0), #{uploaderId}, COALESCE(#{uploaderRole}, 0),
+                CURRENT_TIMESTAMP)
+    </insert>
+
+    <select id="findByRefundId" resultMap="refundAttachmentMap">
+        SELECT id, refund_id, file_name, file_url, file_type,
+               file_size, uploader_id, uploader_role, create_time
+        FROM refund_attachment
+        WHERE refund_id = #{refundId}
+        ORDER BY id
+    </select>
+
+    <select id="findByRefundIds" resultMap="refundAttachmentMap">
+        SELECT id, refund_id, file_name, file_url, file_type,
+               file_size, uploader_id, uploader_role, create_time
+        FROM refund_attachment
+        WHERE refund_id IN
+        <foreach collection="refundIds" item="refundId" open="(" separator="," close=")">#{refundId}</foreach>
+        ORDER BY refund_id, id
+    </select>
+
+    <select id="findByIdAndRefundId" resultMap="refundAttachmentMap">
+        SELECT id, refund_id, file_name, file_url, file_type,
+               file_size, uploader_id, uploader_role, create_time
+        FROM refund_attachment
+        WHERE id = #{id} AND refund_id = #{refundId}
+    </select>
+
+    <select id="countByRefundId" resultType="int">
+        SELECT COUNT(*) FROM refund_attachment WHERE refund_id = #{refundId}
+    </select>
+
+    <delete id="deleteByIdAndRefundId">
+        DELETE FROM refund_attachment WHERE id = #{id} AND refund_id = #{refundId}
+    </delete>
+</mapper>

@@ -275,9 +275,14 @@ class ECommerceIntegrationTest {
 
         mockMvc.perform(put("/api/order/{id}/status", paidOrder).session(userSession).param("action", "SHIP"))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(put("/api/order/{id}/status", paidOrder).session(adminSession).param("action", "SHIP"))
+        mockMvc.perform(put("/api/order/{id}/status", paidOrder).session(adminSession)
+                        .param("action", "SHIP")
+                        .param("shippingCompany", "顺丰速运")
+                        .param("shippingNo", "SF1234567890"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.status").value(2));
+                .andExpect(jsonPath("$.data.status").value(2))
+                .andExpect(jsonPath("$.data.shippingCompany").value("顺丰速运"))
+                .andExpect(jsonPath("$.data.shippingNo").value("SF1234567890"));
         mockMvc.perform(put("/api/order/{id}/status", paidOrder).session(userSession).param("action", "CONFIRM"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value(3));

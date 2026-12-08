@@ -5,10 +5,12 @@ import com.example.ecommerce.common.CurrentUser;
 import com.example.ecommerce.dto.PaymentCreateRequest;
 import com.example.ecommerce.dto.PaymentView;
 import com.example.ecommerce.entity.User;
+import com.example.ecommerce.payment.PaymentGatewayRegistry;
 import com.example.ecommerce.payment.PaymentUrlResolver;
 import com.example.ecommerce.payment.PaymentUrls;
 import com.example.ecommerce.security.CsrfTokenRepository;
 import com.example.ecommerce.service.PaymentService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,6 +25,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import javax.validation.Valid;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/payment")
@@ -30,19 +33,27 @@ public class PaymentController {
     private final PaymentService paymentService;
     private final PaymentUrlResolver urlResolver;
     private final CsrfTokenRepository csrfTokenRepository;
+    private final PaymentGatewayRegistry gatewayRegistry;
 
     public PaymentController(PaymentService paymentService, PaymentUrlResolver urlResolver,
-                             CsrfTokenRepository csrfTokenRepository) {
+                             CsrfTokenRepository csrfTokenRepository,
+                             PaymentGatewayRegistry gatewayRegistry) {
         this.paymentService = paymentService;
         this.urlResolver = urlResolver;
         this.csrfTokenRepository = csrfTokenRepository;
+        this.gatewayRegistry = gatewayRegistry;
+    }
+
+    @GetMapping("/channels")
+    public ApiResponse<List<PaymentGatewayRegistry.ChannelView>> channels() {
+        return ApiResponse.success(gatewayRegistry.channelViews());
     }
 
     @PostMapping("/create")
     public ApiResponse<PaymentView> create(@Valid @RequestBody PaymentCreateRequest request,
                                            HttpSession session, HttpServletRequest servletRequest) {
         User user = CurrentUser.get(session);
-        PaymentUrls urls = urlResolver.resolve(servletRequest);
+        PaymentUrls urls = urlResolver.resolve(servletRequest, request.getProvider());
         return ApiResponse.success(paymentService.create(user.getId(), request, urls));
     }
 
@@ -50,9 +61,15 @@ public class PaymentController {
     public ResponseEntity<String> cashier(@PathVariable String paymentNo, HttpSession session,
                                           HttpServletRequest servletRequest) {
         User user = CurrentUser.get(session);
-        PaymentUrls urls = urlResolver.resolve(servletRequest);
+        PaymentView payment = paymentService.detail(user.getId(), false, paymentNo);
+        PaymentUrls urls = urlResolver.resolve(servletRequest, payment.getProvider());
         String html = paymentService.cashierHtml(user.getId(), paymentNo, urls,
                 csrfTokenRepository.getOrCreate(session));
+        if (html.startsWith("REDIRECT:")) {
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(java.net.URI.create(html.substring("REDIRECT:".length())))
+                    .build();
+        }
         return ResponseEntity.ok()
                 .contentType(new MediaType(MediaType.TEXT_HTML, StandardCharsets.UTF_8))
                 .body(html);

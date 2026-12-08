@@ -18,6 +18,11 @@ public class Payment implements Serializable {
     private Date expireTime;
     private Date createTime;
     private Date updateTime;
+    /** 异常支付单人工处理状态：0 未处理，1 已处理 */
+    private Integer reviewStatus;
+    private String reviewRemark;
+    private Long reviewedBy;
+    private Date reviewedTime;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -57,4 +62,16 @@ public class Payment implements Serializable {
 
     public Date getUpdateTime() { return updateTime; }
     public void setUpdateTime(Date updateTime) { this.updateTime = updateTime; }
+
+    public Integer getReviewStatus() { return reviewStatus; }
+    public void setReviewStatus(Integer reviewStatus) { this.reviewStatus = reviewStatus; }
+
+    public String getReviewRemark() { return reviewRemark; }
+    public void setReviewRemark(String reviewRemark) { this.reviewRemark = reviewRemark; }
+
+    public Long getReviewedBy() { return reviewedBy; }
+    public void setReviewedBy(Long reviewedBy) { this.reviewedBy = reviewedBy; }
+
+    public Date getReviewedTime() { return reviewedTime; }
+    public void setReviewedTime(Date reviewedTime) { this.reviewedTime = reviewedTime; }
 }

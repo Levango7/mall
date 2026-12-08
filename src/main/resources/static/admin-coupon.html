@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>优惠券管理 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">优惠券管理</h1>
+                <p class="text-muted mb-0">创建全场券、控制发放与停用；当前版本暂不支持指定商品/类目券。</p>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="coupon-center.html">查看领券中心</a>
+        </div>
+        <div id="pageMessage"></div>
+
+        <div class="row g-4">
+            <div class="col-lg-5">
+                <section class="admin-coupon-form p-3 p-md-4" aria-labelledby="createTitle">
+                    <h2 class="h5 mb-3" id="createTitle">创建优惠券</h2>
+                    <form id="couponForm">
+                        <div class="mb-3">
+                            <label for="name" class="form-label">优惠券名称</label>
+                            <input type="text" class="form-control" id="name" maxlength="100" required>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-sm-6 mb-3">
+                                <label for="couponType" class="form-label">类型</label>
+                                <select class="form-select" id="couponType">
+                                    <option value="1">满减券</option>
+                                    <option value="2">折扣券</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-6 mb-3">
+                                <label for="thresholdAmount" class="form-label">使用门槛（元）</label>
+                                <input type="number" class="form-control" id="thresholdAmount"
+                                       min="0" step="0.01" value="0">
+                            </div>
+                        </div>
+                        <div class="row g-2 type-full-reduction">
+                            <div class="col-sm-6 mb-3">
+                                <label for="discountAmount" class="form-label">优惠金额（元）</label>
+                                <input type="number" class="form-control" id="discountAmount"
+                                       min="0.01" step="0.01" value="10">
+                            </div>
+                        </div>
+                        <div class="row g-2 type-discount" hidden>
+                            <div class="col-sm-6 mb-3">
+                                <label for="discountRate" class="form-label">折扣率（0.9 = 9 折）</label>
+                                <input type="number" class="form-control" id="discountRate"
+                                       min="0.01" max="0.99" step="0.01" value="0.9">
+                            </div>
+                            <div class="col-sm-6 mb-3">
+                                <label for="maxDiscountAmount" class="form-label">最高优惠（元，可空）</label>
+                                <input type="number" class="form-control" id="maxDiscountAmount"
+                                       min="0.01" step="0.01" placeholder="不限">
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-sm-6 mb-3">
+                                <label for="totalQuantity" class="form-label">发行总量</label>
+                                <input type="number" class="form-control" id="totalQuantity"
+                                       min="1" step="1" value="100" required>
+                            </div>
+                            <div class="col-sm-6 mb-3">
+                                <label for="perUserLimit" class="form-label">每人限领</label>
+                                <input type="number" class="form-control" id="perUserLimit"
+                                       min="1" step="1" value="1" required>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-sm-6 mb-3">
+                                <label for="receiveStartTime" class="form-label">领取开始</label>
+                                <input type="datetime-local" class="form-control" id="receiveStartTime" required>
+                            </div>
+                            <div class="col-sm-6 mb-3">
+                                <label for="receiveEndTime" class="form-label">领取结束</label>
+                                <input type="datetime-local" class="form-control" id="receiveEndTime" required>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-sm-6 mb-3">
+                                <label for="validityType" class="form-label">有效期类型</label>
+                                <select class="form-select" id="validityType">
+                                    <option value="2">领取后 N 天有效</option>
+                                    <option value="1">固定有效期</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-6 mb-3 validity-days">
+                                <label for="validDays" class="form-label">有效天数</label>
+                                <input type="number" class="form-control" id="validDays"
+                                       min="1" step="1" value="30">
+                            </div>
+                        </div>
+                        <div class="row g-2 validity-fixed" hidden>
+                            <div class="col-sm-6 mb-3">
+                                <label for="validStartTime" class="form-label">有效期开始</label>
+                                <input type="datetime-local" class="form-control" id="validStartTime">
+                            </div>
+                            <div class="col-sm-6 mb-3">
+                                <label for="validEndTime" class="form-label">有效期结束</label>
+                                <input type="datetime-local" class="form-control" id="validEndTime">
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="status" class="form-label">创建后状态</label>
+                            <select class="form-select" id="status">
+                                <option value="1" selected>发放中</option>
+                                <option value="0">草稿</option>
+                                <option value="2">停用</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label for="description" class="form-label">说明（可空）</label>
+                            <textarea class="form-control" id="description" rows="2" maxlength="500"></textarea>
+                        </div>
+                        <div id="formMessage"></div>
+                        <button type="submit" class="btn btn-primary w-100" id="createBtn">创建优惠券</button>
+                    </form>
+                </section>
+            </div>
+
+            <div class="col-lg-7">
+                <section class="admin-coupon-form p-3 p-md-4" aria-labelledby="listTitle">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <h2 class="h5 mb-0" id="listTitle">优惠券列表</h2>
+                        <select class="form-select form-select-sm admin-coupon-filter" id="listStatusFilter"
+                                aria-label="按状态筛选">
+                            <option value="">全部状态</option>
+                            <option value="0">草稿</option>
+                            <option value="1">发放中</option>
+                            <option value="2">停用</option>
+                        </select>
+                    </div>
+                    <div id="listMessage"></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle" id="templateTable" hidden>
+                            <thead>
+                                <tr>
+                                    <th scope="col">优惠券</th>
+                                    <th scope="col">数量</th>
+                                    <th scope="col">领取时间</th>
+                                    <th scope="col">状态</th>
+                                    <th scope="col" class="text-end">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="templateTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div id="templateEmpty" class="empty-state">暂无优惠券模板</div>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const form = document.getElementById('couponForm');
+            const createBtn = document.getElementById('createBtn');
+            const couponType = document.getElementById('couponType');
+            const validityType = document.getElementById('validityType');
+            const listStatusFilter = document.getElementById('listStatusFilter');
+            const table = document.getElementById('templateTable');
+            const tableBody = document.getElementById('templateTableBody');
+            const emptyState = document.getElementById('templateEmpty');
+
+            let currentUser = null;
+            let submitting = false;
+
+            function pad(value) {
+                return String(value).padStart(2, '0');
+            }
+
+            function toLocalInput(date) {
+                return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+                    + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+            }
+
+            function initDates() {
+                const now = new Date();
+                const later = new Date(now.getTime() + 30 * 24 * 3600 * 1000);
+                document.getElementById('receiveStartTime').value = toLocalInput(now);
+                document.getElementById('receiveEndTime').value = toLocalInput(later);
+                document.getElementById('validStartTime').value = toLocalInput(now);
+                document.getElementById('validEndTime').value = toLocalInput(later);
+            }
+
+            function toggleFields() {
+                const isDiscount = Number(couponType.value) === 2;
+                document.querySelectorAll('.type-full-reduction').forEach(function (element) {
+                    element.hidden = isDiscount;
+                });
+                document.querySelectorAll('.type-discount').forEach(function (element) {
+                    element.hidden = !isDiscount;
+                });
+                const fixed = Number(validityType.value) === 1;
+                document.querySelectorAll('.validity-fixed').forEach(function (element) {
+                    element.hidden = !fixed;
+                });
+                document.querySelectorAll('.validity-days').forEach(function (element) {
+                    element.hidden = fixed;
+                });
+            }
+
+            function statusText(status) {
+                switch (Number(status)) {
+                    case 0: return '草稿';
+                    case 1: return '发放中';
+                    case 2: return '停用';
+                    default: return '未知';
+                }
+            }
+
+            function couponValueText(template) {
+                if (Number(template.couponType) === 2) {
+                    const rate = Number(template.discountRate);
+                    return (Number.isFinite(rate) ? (rate * 10).toFixed(1).replace(/\.0$/, '') : '?') + ' 折';
+                }
+                return Shop.money(template.discountAmount);
+            }
+
+            function createActionButton(template, label, status, buttonClass) {
+                const button = Shop.el('button', 'btn btn-sm ' + buttonClass, label);
+                button.type = 'button';
+                button.addEventListener('click', function () {
+                    updateStatus(template, status, button);
+                });
+                return button;
+            }
+
+            function renderTemplates(templates) {
+                Shop.clear(tableBody);
+                if (!Array.isArray(templates) || templates.length === 0) {
+                    table.hidden = true;
+                    emptyState.hidden = false;
+                    return;
+                }
+                table.hidden = false;
+                emptyState.hidden = true;
+                templates.forEach(function (template) {
+                    const row = document.createElement('tr');
+
+                    const nameCell = document.createElement('td');
+                    nameCell.appendChild(Shop.el('div', 'fw-semibold', template.name));
+                    nameCell.appendChild(Shop.el('div', 'text-muted small',
+                        couponValueText(template) + ' · 满 ' + Shop.money(template.thresholdAmount || 0)
+                        + ' 可用'));
+                    row.appendChild(nameCell);
+
+                    const quantityCell = document.createElement('td');
+                    quantityCell.appendChild(Shop.el('div', 'small',
+                        '已领 ' + template.issuedQuantity + ' / ' + template.totalQuantity));
+                    quantityCell.appendChild(Shop.el('div', 'text-muted small',
+                        '已用 ' + template.usedQuantity + ' · 每人限 ' + template.perUserLimit));
+                    row.appendChild(quantityCell);
+
+                    const timeCell = document.createElement('td');
+                    timeCell.appendChild(Shop.el('div', 'small', Shop.formatDate(template.receiveStartTime)));
+                    timeCell.appendChild(Shop.el('div', 'text-muted small', '至 ' + Shop.formatDate(template.receiveEndTime)));
+                    row.appendChild(timeCell);
+
+                    const statusCell = document.createElement('td');
+                    statusCell.appendChild(Shop.el('span', 'coupon-status', statusText(template.status)));
+                    row.appendChild(statusCell);
+
+                    const actionCell = Shop.el('td', 'text-end');
+                    const actions = Shop.el('div', 'd-flex justify-content-end gap-1');
+                    if (Number(template.status) !== 1) {
+                        actions.appendChild(createActionButton(template, '发放', 1, 'btn-outline-success'));
+                    }
+                    if (Number(template.status) !== 2) {
+                        actions.appendChild(createActionButton(template, '停用', 2, 'btn-outline-danger'));
+                    }
+                    actionCell.appendChild(actions);
+                    row.appendChild(actionCell);
+
+                    tableBody.appendChild(row);
+                });
+            }
+
+            async function loadTemplates() {
+                try {
+                    const params = {};
+                    if (listStatusFilter.value !== '') {
+                        params.status = Number(listStatusFilter.value);
+                    }
+                    const data = await Shop.api('/admin/coupon/templates', { params: params });
+                    renderTemplates(data);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#listMessage');
+                    }
+                    renderTemplates([]);
+                }
+            }
+
+            async function updateStatus(template, status, button) {
+                if (submitting) {
+                    return;
+                }
+                submitting = true;
+                Shop.clearMessages('#listMessage');
+                Shop.setBusy(button, true, '处理中...');
+                try {
+                    await Shop.api('/admin/coupon/templates/' + encodeURIComponent(template.id) + '/status', {
+                        method: 'PUT',
+                        params: { status: status }
+                    });
+                    Shop.showMessage('优惠券状态已更新', 'success', '#listMessage');
+                    await loadTemplates();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#listMessage');
+                    }
+                } finally {
+                    submitting = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                }
+            }
+
+            function requiredDate(id, label) {
+                const value = document.getElementById(id).value;
+                if (!value) {
+                    throw new Error('请填写' + label);
+                }
+                const date = new Date(value);
+                if (Number.isNaN(date.getTime())) {
+                    throw new Error(label + '格式不正确');
+                }
+                return date;
+            }
+
+            async function createTemplate(event) {
+                event.preventDefault();
+                if (submitting || !currentUser) {
+                    return;
+                }
+                if (!form.reportValidity()) {
+                    return;
+                }
+                submitting = true;
+                Shop.clearMessages('#formMessage');
+                Shop.setBusy(createBtn, true, '正在创建...');
+                try {
+                    const type = Number(couponType.value);
+                    const receiveStart = requiredDate('receiveStartTime', '领取开始时间');
+                    const receiveEnd = requiredDate('receiveEndTime', '领取结束时间');
+                    if (!(receiveStart < receiveEnd)) {
+                        throw new Error('领取开始时间必须早于结束时间');
+                    }
+                    const payload = {
+                        name: document.getElementById('name').value.trim(),
+                        couponType: type,
+                        thresholdAmount: Number(document.getElementById('thresholdAmount').value || 0),
+                        scopeType: 1,
+                        totalQuantity: Number(document.getElementById('totalQuantity').value),
+                        perUserLimit: Number(document.getElementById('perUserLimit').value),
+                        receiveStartTime: receiveStart.toISOString(),
+                        receiveEndTime: receiveEnd.toISOString(),
+                        validityType: Number(validityType.value),
+                        status: Number(document.getElementById('status').value),
+                        description: document.getElementById('description').value.trim()
+                    };
+                    if (!payload.name) {
+                        throw new Error('请填写优惠券名称');
+                    }
+                    if (type === 1) {
+                        payload.discountAmount = Number(document.getElementById('discountAmount').value);
+                    } else {
+                        payload.discountRate = Number(document.getElementById('discountRate').value);
+                        const max = document.getElementById('maxDiscountAmount').value;
+                        if (max) {
+                            payload.maxDiscountAmount = Number(max);
+                        }
+                    }
+                    if (payload.validityType === 1) {
+                        const validStart = requiredDate('validStartTime', '有效期开始时间');
+                        const validEnd = requiredDate('validEndTime', '有效期结束时间');
+                        if (!(validStart < validEnd)) {
+                            throw new Error('有效期开始时间必须早于结束时间');
+                        }
+                        payload.validStartTime = validStart.toISOString();
+                        payload.validEndTime = validEnd.toISOString();
+                    } else {
+                        payload.validDays = Number(document.getElementById('validDays').value);
+                    }
+                    await Shop.api('/admin/coupon/templates', { method: 'POST', data: payload });
+                    Shop.showMessage('优惠券已创建', 'success', '#formMessage');
+                    form.reset();
+                    initDates();
+                    toggleFields();
+                    await loadTemplates();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.showMessage(error.message || '创建失败，请检查填写内容', 'danger', '#formMessage');
+                    }
+                } finally {
+                    submitting = false;
+                    Shop.setBusy(createBtn, false);
+                }
+            }
+
+            couponType.addEventListener('change', toggleFields);
+            validityType.addEventListener('change', toggleFields);
+            listStatusFilter.addEventListener('change', loadTemplates);
+            form.addEventListener('submit', createTemplate);
+
+            initDates();
+            toggleFields();
+
+            Shop.requireUser('admin-coupon').then(function (user) {
+                currentUser = user;
+                if (!user || Number(user.role) !== 1) {
+                    Shop.showMessage('只有管理员可以访问优惠券管理', 'danger', '#pageMessage');
+                    form.querySelectorAll('input, select, button, textarea').forEach(function (element) {
+                        element.disabled = true;
+                    });
+                    renderTemplates([]);
+                    return;
+                }
+                loadTemplates();
+            }).catch(function (error) {
+                if (error.status !== 401 && !error.redirected) {
+                    Shop.reportError(error, '#pageMessage');
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

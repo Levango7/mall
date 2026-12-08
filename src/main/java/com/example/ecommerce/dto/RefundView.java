@@ -5,7 +5,9 @@ import com.example.ecommerce.entity.Payment;
 import com.example.ecommerce.entity.Refund;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 public class RefundView {
     private String refundNo;
@@ -19,6 +21,17 @@ public class RefundView {
     private BigDecimal remainingAmount;
     private Integer status;
     private String statusText;
+    private Integer refundType;
+    private String refundTypeText;
+    private boolean itemized;
+    private List<RefundItemView> items = new ArrayList<>();
+    private String returnRecipientName;
+    private String returnPhone;
+    private String returnAddress;
+    private String returnShippingCompany;
+    private String returnShippingNo;
+    private Date returnShipTime;
+    private Date returnReceiveTime;
     private String provider;
     private String reason;
     private String auditRemark;
@@ -41,6 +54,16 @@ public class RefundView {
                 ? null : payment.getAmount().subtract(view.reservedAmount);
         view.status = refund.getStatus();
         view.statusText = RefundStatus.textOf(refund.getStatus());
+        view.refundType = refund.getRefundType() == null ? 1 : refund.getRefundType();
+        view.refundTypeText = view.refundType == 2 ? "退货退款" : "仅退款";
+        view.itemized = Boolean.TRUE.equals(refund.getItemized());
+        view.returnRecipientName = refund.getReturnRecipientName();
+        view.returnPhone = refund.getReturnPhone();
+        view.returnAddress = refund.getReturnAddress();
+        view.returnShippingCompany = refund.getReturnShippingCompany();
+        view.returnShippingNo = refund.getReturnShippingNo();
+        view.returnShipTime = refund.getReturnShipTime();
+        view.returnReceiveTime = refund.getReturnReceiveTime();
         view.provider = refund.getProvider();
         view.reason = refund.getReason();
         view.auditRemark = refund.getAuditRemark();
@@ -61,6 +84,18 @@ public class RefundView {
     public BigDecimal getRemainingAmount() { return remainingAmount; }
     public Integer getStatus() { return status; }
     public String getStatusText() { return statusText; }
+    public Integer getRefundType() { return refundType; }
+    public String getRefundTypeText() { return refundTypeText; }
+    public boolean isItemized() { return itemized; }
+    public List<RefundItemView> getItems() { return items; }
+    public void setItems(List<RefundItemView> items) { this.items = items == null ? new ArrayList<>() : items; }
+    public String getReturnRecipientName() { return returnRecipientName; }
+    public String getReturnPhone() { return returnPhone; }
+    public String getReturnAddress() { return returnAddress; }
+    public String getReturnShippingCompany() { return returnShippingCompany; }
+    public String getReturnShippingNo() { return returnShippingNo; }
+    public Date getReturnShipTime() { return returnShipTime; }
+    public Date getReturnReceiveTime() { return returnReceiveTime; }
     public String getProvider() { return provider; }
     public String getReason() { return reason; }
     public String getAuditRemark() { return auditRemark; }

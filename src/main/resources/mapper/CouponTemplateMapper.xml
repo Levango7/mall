@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.CouponTemplateMapper">
+    <resultMap id="couponTemplateMap" type="com.example.ecommerce.entity.CouponTemplate">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="coupon_type" property="couponType"/>
+        <result column="threshold_amount" property="thresholdAmount"/>
+        <result column="discount_amount" property="discountAmount"/>
+        <result column="discount_rate" property="discountRate"/>
+        <result column="max_discount_amount" property="maxDiscountAmount"/>
+        <result column="scope_type" property="scopeType"/>
+        <result column="total_quantity" property="totalQuantity"/>
+        <result column="issued_quantity" property="issuedQuantity"/>
+        <result column="used_quantity" property="usedQuantity"/>
+        <result column="per_user_limit" property="perUserLimit"/>
+        <result column="receive_start_time" property="receiveStartTime"/>
+        <result column="receive_end_time" property="receiveEndTime"/>
+        <result column="validity_type" property="validityType"/>
+        <result column="valid_start_time" property="validStartTime"/>
+        <result column="valid_end_time" property="validEndTime"/>
+        <result column="valid_days" property="validDays"/>
+        <result column="status" property="status"/>
+        <result column="description" property="description"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <select id="findById" resultMap="couponTemplateMap">
+        SELECT * FROM coupon_template WHERE id = #{id}
+    </select>
+
+    <select id="findByIdForUpdate" resultMap="couponTemplateMap">
+        SELECT * FROM coupon_template WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="findByIds" resultMap="couponTemplateMap">
+        SELECT * FROM coupon_template WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="findActiveInReceiveWindow" resultMap="couponTemplateMap">
+        SELECT * FROM coupon_template
+        WHERE status = 1
+          AND receive_start_time &lt;= CURRENT_TIMESTAMP
+          AND receive_end_time &gt; CURRENT_TIMESTAMP
+        ORDER BY threshold_amount ASC, id ASC
+    </select>
+
+    <select id="findAll" resultMap="couponTemplateMap">
+        SELECT * FROM coupon_template
+        <where>
+            <if test="status != null">status = #{status}</if>
+        </where>
+        ORDER BY id DESC
+    </select>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.CouponTemplate"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO coupon_template (name, coupon_type, threshold_amount, discount_amount,
+                                     discount_rate, max_discount_amount, scope_type,
+                                     total_quantity, issued_quantity, used_quantity, per_user_limit,
+                                     receive_start_time, receive_end_time, validity_type,
+                                     valid_start_time, valid_end_time, valid_days, status,
+                                     description, create_time, update_time)
+        VALUES (#{name}, #{couponType}, #{thresholdAmount}, #{discountAmount},
+                #{discountRate}, #{maxDiscountAmount}, #{scopeType},
+                #{totalQuantity}, #{issuedQuantity}, #{usedQuantity}, #{perUserLimit},
+                #{receiveStartTime}, #{receiveEndTime}, #{validityType},
+                #{validStartTime}, #{validEndTime}, #{validDays}, #{status},
+                #{description}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <update id="updateStatus">
+        UPDATE coupon_template
+        SET status = #{status}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <update id="increaseIssued">
+        UPDATE coupon_template
+        SET issued_quantity = issued_quantity + 1, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+          AND status = 1
+          AND issued_quantity &lt; total_quantity
+          AND receive_start_time &lt;= CURRENT_TIMESTAMP
+          AND receive_end_time &gt; CURRENT_TIMESTAMP
+    </update>
+
+    <update id="increaseUsed">
+        UPDATE coupon_template
+        SET used_quantity = used_quantity + 1, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND used_quantity &lt; issued_quantity
+    </update>
+
+    <update id="decreaseUsed">
+        UPDATE coupon_template
+        SET used_quantity = used_quantity - 1, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND used_quantity &gt; 0
+    </update>
+</mapper>

@@ -29,9 +29,11 @@ public class CartController {
     }
 
     @PostMapping("/add")
-    public ApiResponse<Void> addToCart(@RequestParam Long productId, @RequestParam Integer quantity,
+    public ApiResponse<Void> addToCart(@RequestParam Long productId,
+                                       @RequestParam(required = false) Long skuId,
+                                       @RequestParam Integer quantity,
                                        HttpSession session) {
-        cartService.addToCart(userId(session), productId, quantity);
+        cartService.addToCart(userId(session), productId, skuId, quantity);
         return ApiResponse.success();
     }
 
@@ -42,10 +44,32 @@ public class CartController {
         return ApiResponse.success();
     }
 
+    @PutMapping("/update/sku")
+    public ApiResponse<Void> updateSku(@RequestParam Long cartId, @RequestParam Long skuId,
+                                       HttpSession session) {
+        cartService.switchSku(userId(session), cartId, skuId);
+        return ApiResponse.success();
+    }
+
     @DeleteMapping("/delete/{id}")
     public ApiResponse<Void> deleteCartItem(@PathVariable Long id, HttpSession session) {
         cartService.delete(userId(session), id);
         return ApiResponse.success();
+    }
+
+    @DeleteMapping("/batch")
+    public ApiResponse<Integer> batchDelete(@RequestParam String cartIds, HttpSession session) {
+        return ApiResponse.success(cartService.deleteBatch(userId(session), parseCartIds(cartIds, null)));
+    }
+
+    @DeleteMapping("/invalid")
+    public ApiResponse<Integer> removeInvalid(HttpSession session) {
+        return ApiResponse.success(cartService.removeInvalid(userId(session)));
+    }
+
+    @GetMapping("/count")
+    public ApiResponse<Integer> count(HttpSession session) {
+        return ApiResponse.success(cartService.countTotalQuantity(userId(session)));
     }
 
     @DeleteMapping("/clear")

@@ -15,12 +15,36 @@
         <result column="expire_time" property="expireTime"/>
         <result column="create_time" property="createTime"/>
         <result column="update_time" property="updateTime"/>
+        <result column="review_status" property="reviewStatus"/>
+        <result column="review_remark" property="reviewRemark"/>
+        <result column="reviewed_by" property="reviewedBy"/>
+        <result column="reviewed_time" property="reviewedTime"/>
     </resultMap>
 
     <sql id="paymentColumns">
         id, payment_no, order_id, user_id, provider, amount, status, channel_trade_no,
-        idempotency_key, paid_time, expire_time, create_time, update_time
+        idempotency_key, paid_time, expire_time, create_time, update_time,
+        review_status, review_remark, reviewed_by, reviewed_time
     </sql>
+
+    <resultMap id="paymentOpsMap" type="com.example.ecommerce.dto.PaymentOpsView">
+        <id column="payment_no" property="paymentNo"/>
+        <result column="order_id" property="orderId"/>
+        <result column="order_no" property="orderNo"/>
+        <result column="user_id" property="userId"/>
+        <result column="provider" property="provider"/>
+        <result column="amount" property="amount"/>
+        <result column="status" property="status"/>
+        <result column="channel_trade_no" property="channelTradeNo"/>
+        <result column="paid_time" property="paidTime"/>
+        <result column="expire_time" property="expireTime"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="review_status" property="reviewStatus"/>
+        <result column="review_remark" property="reviewRemark"/>
+        <result column="reviewed_by" property="reviewedBy"/>
+        <result column="reviewed_time" property="reviewedTime"/>
+    </resultMap>
 
     <select id="findByPaymentNo" resultMap="paymentMap">
         SELECT <include refid="paymentColumns"/> FROM payment WHERE payment_no = #{paymentNo}
@@ -93,6 +117,14 @@
         WHERE payment_no = #{paymentNo}
     </update>
 
+    <!-- 仅待支付单可转异常，防止金额异常/重复支付回调覆盖已成功或已退款状态 -->
+    <update id="markAbnormalIfCreatedWithTradeNo">
+        UPDATE payment
+        SET status = 3, channel_trade_no = COALESCE(#{channelTradeNo}, channel_trade_no),
+            update_time = CURRENT_TIMESTAMP
+        WHERE payment_no = #{paymentNo} AND status = 0
+    </update>
+
     <update id="markRefundedIfSuccess">
         UPDATE payment
         SET status = 4, update_time = CURRENT_TIMESTAMP
@@ -104,4 +136,72 @@
         SET status = 2, update_time = CURRENT_TIMESTAMP
         WHERE order_id = #{orderId} AND status = 0
     </update>
+
+    <sql id="paymentOpsColumns">
+        p.payment_no, p.order_id, o.order_no, p.user_id, p.provider, p.amount, p.status,
+        p.channel_trade_no, p.paid_time, p.expire_time, p.create_time, p.update_time,
+        p.review_status, p.review_remark, p.reviewed_by, p.reviewed_time
+    </sql>
+
+    <select id="findOps" resultMap="paymentOpsMap">
+        SELECT <include refid="paymentOpsColumns"/>
+        FROM payment p
+        JOIN "order" o ON o.id = p.order_id
+        <where>
+            <if test="status != null">AND p.status = #{status}</if>
+            <if test="provider != null and provider != ''">AND p.provider = #{provider}</if>
+            <if test="keyword != null and keyword != ''">
+                AND (p.payment_no LIKE CONCAT('%', #{keyword}, '%')
+                OR o.order_no LIKE CONCAT('%', #{keyword}, '%')
+                OR p.channel_trade_no LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+        </where>
+        ORDER BY p.create_time DESC, p.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="findOpsByPaymentNo" resultMap="paymentOpsMap">
+        SELECT <include refid="paymentOpsColumns"/>
+        FROM payment p
+        JOIN "order" o ON o.id = p.order_id
+        WHERE p.payment_no = #{paymentNo}
+    </select>
+
+    <update id="markReviewed">
+        UPDATE payment
+        SET review_status = 1, review_remark = #{remark}, reviewed_by = #{reviewedBy},
+            reviewed_time = CURRENT_TIMESTAMP, update_time = CURRENT_TIMESTAMP
+        WHERE payment_no = #{paymentNo} AND status = 3 AND review_status = 0
+    </update>
+
+    <select id="summarizePaid" resultType="com.example.ecommerce.dto.PaymentProviderSummary">
+        SELECT provider,
+               COUNT(*) AS "paidCount",
+               COALESCE(SUM(amount), 0) AS "paidAmount"
+        FROM payment
+        WHERE status IN (1, 4)
+          AND paid_time &gt;= #{from} AND paid_time &lt; #{to}
+        GROUP BY provider
+        ORDER BY provider
+    </select>
+
+    <select id="summarizeRefunded" resultType="com.example.ecommerce.dto.PaymentProviderSummary">
+        SELECT provider,
+               COUNT(*) AS "refundedCount",
+               COALESCE(SUM(amount), 0) AS "refundedAmount"
+        FROM refund
+        WHERE status = 2
+          AND finish_time &gt;= #{from} AND finish_time &lt; #{to}
+        GROUP BY provider
+        ORDER BY provider
+    </select>
+
+    <select id="countAbnormalBetween" resultType="int">
+        SELECT COUNT(*) FROM payment
+        WHERE status = 3 AND create_time &gt;= #{from} AND create_time &lt; #{to}
+    </select>
+
+    <select id="countPendingReview" resultType="int">
+        SELECT COUNT(*) FROM payment WHERE status = 3 AND review_status = 0
+    </select>
 </mapper>

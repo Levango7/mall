@@ -28,6 +28,9 @@ public class CreateOrderRequest {
     @Size(min = 16, max = 64, message = "幂等键长度应为 16-64 个字符")
     private String idempotencyKey;
 
+    /** 可选：使用的用户优惠券 ID */
+    private Long userCouponId;
+
     public List<Long> getCartIds() { return cartIds; }
     public void setCartIds(List<Long> cartIds) { this.cartIds = cartIds; }
     public String getRecipientName() { return recipientName; }
@@ -38,4 +41,6 @@ public class CreateOrderRequest {
     public void setRecipientAddress(String recipientAddress) { this.recipientAddress = recipientAddress; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+    public Long getUserCouponId() { return userCouponId; }
+    public void setUserCouponId(Long userCouponId) { this.userCouponId = userCouponId; }
 }

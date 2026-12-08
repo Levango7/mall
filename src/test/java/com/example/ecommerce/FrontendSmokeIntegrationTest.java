@@ -1,0 +1,95 @@
+package com.example.ecommerce;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.nio.charset.StandardCharsets;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** 前端页面冒烟测试：确认关键页面与前后端契约标记未被破坏 */
+@SpringBootTest
+@AutoConfigureMockMvc
+class FrontendSmokeIntegrationTest {
+    @Autowired private MockMvc mockMvc;
+
+    @Test
+    void productDetailPageAndSkuEntryAreServed() throws Exception {
+        String detail = getUtf8("/product-detail.html");
+        assertThat(detail).contains("商品详情", "spec-option", "/skus", "skuId");
+
+        String index = getUtf8("/index.html");
+        assertThat(index).contains("product-detail.html", "选择规格");
+    }
+
+    @Test
+    void checkoutPageContainsCouponSelectionContract() throws Exception {
+        String checkout = getUtf8("/checkout.html");
+        assertThat(checkout).contains("couponSelect", "/coupon/trial", "userCouponId", "优惠抵扣");
+    }
+
+    @Test
+    void orderPageContainsPaginationAddressRebuyAndShippingContract() throws Exception {
+        String order = getUtf8("/order.html");
+        assertThat(order).contains("/order/page", "order-countdown", "修改收货信息",
+                "再次购买", "shippingCompany", "shippingNo");
+    }
+
+    @Test
+    void couponCenterAndAdminCouponPagesAreServed() throws Exception {
+        assertThat(getUtf8("/coupon-center.html")).contains("领券中心", "/coupon/available");
+        assertThat(getUtf8("/admin-coupon.html")).contains("优惠券管理", "/admin/coupon/templates");
+        assertThat(getUtf8("/common.js")).contains("coupon-center.html", "admin-coupon.html");
+    }
+
+    @Test
+    void indexPageContainsSearchCategoryAndPaginationContract() throws Exception {
+        String index = getUtf8("/index.html");
+        assertThat(index).contains("/product/page", "categorySelect", "productPager", "搜索商品");
+    }
+
+    @Test
+    void adminProductPageContainsProductSearchAndSkuConfigContract() throws Exception {
+        String adminProduct = getUtf8("/admin-product.html");
+        assertThat(adminProduct).contains("商品管理", "/product/admin/page",
+                "/skus/config", "生成 SKU 组合", "existingSkuBody");
+        assertThat(getUtf8("/common.js")).contains("admin-product.html", "商品管理");
+    }
+
+    @Test
+    void addressBookAndCheckoutAddressSelectionAreServed() throws Exception {
+        String address = getUtf8("/address.html");
+        assertThat(address).contains("地址簿", "/user/address", "设为默认", "保存地址");
+
+        String checkout = getUtf8("/checkout.html");
+        assertThat(checkout).contains("addressSelect", "/user/address", "新增地址", "saveNewAddressBtn");
+        assertThat(getUtf8("/common.js")).contains("address.html", "地址簿");
+    }
+
+    @Test
+    void orderPageContainsItemizedAfterSaleAndReturnLogisticsContract() throws Exception {
+        String order = getUtf8("/order.html");
+        assertThat(order).contains("/refund/quote", "/return-ship", "/confirm-receipt",
+                "afterSaleType", "after-sale-check", "填写退货物流", "确认收货并退款",
+                "refundableQuantity", "returnAddress", "refundWindowClosed",
+                "已超过售后申请期限", "order.refundMode",
+                "/attachments", "/audit-logs", "afterSaleEvidence",
+                "validateEvidenceFiles", "uploadEvidenceFiles", "上传凭证", "售后进度",
+                "凭证（可选）")
+                .contains("await loadRefundDeadlines(data.items)",
+                        "await loadRefundDeadlines([data])",
+                        "Number(order.refundMode) === 1");
+        assertThat(getUtf8("/common.js")).contains("assetUrl");
+    }
+
+    private String getUtf8(String path) throws Exception {
+        return mockMvc.perform(get(path))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+}

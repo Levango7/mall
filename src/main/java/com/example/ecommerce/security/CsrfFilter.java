@@ -18,7 +18,7 @@ import java.nio.charset.StandardCharsets;
  * Token 可放在 X-CSRF-TOKEN 请求头或 _csrf 表单参数中。
  */
 public class CsrfFilter extends OncePerRequestFilter {
-    private static final String NOTIFY_PATH_SUFFIX = "/api/payment/notify";
+    private static final String NOTIFY_PATH_PREFIX = "/api/payment/notify";
 
     private final CsrfTokenRepository tokenRepository;
     private final SecurityProperties properties;
@@ -43,7 +43,17 @@ public class CsrfFilter extends OncePerRequestFilter {
             return true;
         }
         String path = request.getRequestURI();
-        return path != null && path.endsWith(NOTIFY_PATH_SUFFIX);
+        if (path == null) {
+            return false;
+        }
+        int apiIndex = path.indexOf(NOTIFY_PATH_PREFIX);
+        if (apiIndex < 0) {
+            return false;
+        }
+        String remainder = path.substring(apiIndex + NOTIFY_PATH_PREFIX.length());
+        // 仅排除 /notify、/notify/wechat、/notify/douyin，不排除其他支付接口。
+        return remainder.isEmpty() || "/".equals(remainder) || "/mock".equals(remainder)
+                || "/wechat".equals(remainder) || "/douyin".equals(remainder);
     }
 
     @Override

@@ -13,7 +13,17 @@ public class Refund implements Serializable {
     private Long userId;
     private String provider;
     private BigDecimal amount;
-    private Integer status; // 0: 待审批, 1: 退款中, 2: 退款成功, 3: 退款失败, 4: 已拒绝, 5: 已撤回
+    private Integer status; // 0 待审批,1 退款中,2 成功,3 失败,4 拒绝,5 撤回,6 待退货,7 待收货
+    private Integer refundType; // 1 仅退款，2 退货退款
+    private Boolean itemized;
+    private Boolean stockRestored;
+    private String returnRecipientName;
+    private String returnPhone;
+    private String returnAddress;
+    private String returnShippingCompany;
+    private String returnShippingNo;
+    private Date returnShipTime;
+    private Date returnReceiveTime;
     private String reason;
     private String auditRemark;
     private String channelTradeNo;
@@ -49,6 +59,27 @@ public class Refund implements Serializable {
 
     public Integer getStatus() { return status; }
     public void setStatus(Integer status) { this.status = status; }
+
+    public Integer getRefundType() { return refundType; }
+    public void setRefundType(Integer refundType) { this.refundType = refundType; }
+    public Boolean getItemized() { return itemized; }
+    public void setItemized(Boolean itemized) { this.itemized = itemized; }
+    public Boolean getStockRestored() { return stockRestored; }
+    public void setStockRestored(Boolean stockRestored) { this.stockRestored = stockRestored; }
+    public String getReturnRecipientName() { return returnRecipientName; }
+    public void setReturnRecipientName(String returnRecipientName) { this.returnRecipientName = returnRecipientName; }
+    public String getReturnPhone() { return returnPhone; }
+    public void setReturnPhone(String returnPhone) { this.returnPhone = returnPhone; }
+    public String getReturnAddress() { return returnAddress; }
+    public void setReturnAddress(String returnAddress) { this.returnAddress = returnAddress; }
+    public String getReturnShippingCompany() { return returnShippingCompany; }
+    public void setReturnShippingCompany(String returnShippingCompany) { this.returnShippingCompany = returnShippingCompany; }
+    public String getReturnShippingNo() { return returnShippingNo; }
+    public void setReturnShippingNo(String returnShippingNo) { this.returnShippingNo = returnShippingNo; }
+    public Date getReturnShipTime() { return returnShipTime; }
+    public void setReturnShipTime(Date returnShipTime) { this.returnShipTime = returnShipTime; }
+    public Date getReturnReceiveTime() { return returnReceiveTime; }
+    public void setReturnReceiveTime(Date returnReceiveTime) { this.returnReceiveTime = returnReceiveTime; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }

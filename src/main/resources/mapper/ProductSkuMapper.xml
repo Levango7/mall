@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.ProductSkuMapper">
+    <resultMap id="skuMap" type="com.example.ecommerce.entity.ProductSku">
+        <id column="id" property="id"/>
+        <result column="product_id" property="productId"/>
+        <result column="sku_code" property="skuCode"/>
+        <result column="spec_text" property="specText"/>
+        <result column="price" property="price"/>
+        <result column="stock" property="stock"/>
+        <result column="image" property="image"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <resultMap id="specMap" type="com.example.ecommerce.entity.ProductSpec">
+        <id column="id" property="id"/>
+        <result column="product_id" property="productId"/>
+        <result column="name" property="name"/>
+        <result column="sort_no" property="sortNo"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <resultMap id="specValueMap" type="com.example.ecommerce.entity.ProductSpecValue">
+        <id column="id" property="id"/>
+        <result column="spec_id" property="specId"/>
+        <result column="value" property="value"/>
+        <result column="image" property="image"/>
+        <result column="sort_no" property="sortNo"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <resultMap id="skuSpecMap" type="com.example.ecommerce.entity.ProductSkuSpec">
+        <result column="sku_id" property="skuId"/>
+        <result column="spec_id" property="specId"/>
+        <result column="spec_value_id" property="specValueId"/>
+        <result column="spec_name" property="specName"/>
+        <result column="spec_value" property="specValue"/>
+    </resultMap>
+
+    <select id="findById" resultMap="skuMap">
+        SELECT * FROM product_sku WHERE id = #{id}
+    </select>
+
+    <select id="findBySkuCode" resultMap="skuMap">
+        SELECT * FROM product_sku WHERE sku_code = #{skuCode}
+    </select>
+
+    <select id="countByProductId" resultType="int">
+        SELECT COUNT(*) FROM product_sku WHERE product_id = #{productId}
+    </select>
+
+    <select id="findByIds" resultMap="skuMap">
+        SELECT * FROM product_sku WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="findByProductId" resultMap="skuMap">
+        SELECT * FROM product_sku WHERE product_id = #{productId} ORDER BY id
+    </select>
+
+    <select id="findSpecsByProductId" resultMap="specMap">
+        SELECT * FROM product_spec WHERE product_id = #{productId} ORDER BY sort_no, id
+    </select>
+
+    <select id="findSpecValuesByProductId" resultMap="specValueMap">
+        SELECT v.* FROM product_spec_value v
+        JOIN product_spec s ON s.id = v.spec_id
+        WHERE s.product_id = #{productId}
+        ORDER BY v.spec_id, v.sort_no, v.id
+    </select>
+
+    <select id="findSkuSpecsBySkuIds" resultMap="skuSpecMap">
+        SELECT ss.sku_id, ss.spec_id, ss.spec_value_id,
+               s.name AS spec_name, v.value AS spec_value
+        FROM product_sku_spec ss
+        JOIN product_spec s ON s.id = ss.spec_id
+        JOIN product_spec_value v ON v.id = ss.spec_value_id
+        WHERE ss.sku_id IN
+        <foreach collection="skuIds" item="skuId" open="(" separator="," close=")">#{skuId}</foreach>
+        ORDER BY ss.sku_id, s.sort_no, s.id
+    </select>
+
+    <select id="findSkuSpecsByProductId" resultMap="skuSpecMap">
+        SELECT ss.sku_id, ss.spec_id, ss.spec_value_id,
+               s.name AS spec_name, v.value AS spec_value
+        FROM product_sku_spec ss
+        JOIN product_spec s ON s.id = ss.spec_id
+        JOIN product_spec_value v ON v.id = ss.spec_value_id
+        JOIN product_sku k ON k.id = ss.sku_id
+        WHERE k.product_id = #{productId}
+        ORDER BY ss.sku_id, s.sort_no, s.id
+    </select>
+
+    <insert id="insertSpec" parameterType="com.example.ecommerce.entity.ProductSpec"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO product_spec (product_id, name, sort_no, create_time, update_time)
+        VALUES (#{productId}, #{name}, #{sortNo}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <insert id="insertSpecValue" parameterType="com.example.ecommerce.entity.ProductSpecValue"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO product_spec_value (spec_id, value, image, sort_no, create_time)
+        VALUES (#{specId}, #{value}, #{image}, #{sortNo}, CURRENT_TIMESTAMP)
+    </insert>
+
+    <insert id="insertSku" parameterType="com.example.ecommerce.entity.ProductSku"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO product_sku (product_id, sku_code, spec_text, price, stock, image, status,
+                                 create_time, update_time)
+        VALUES (#{productId}, #{skuCode}, #{specText}, #{price}, #{stock}, #{image}, #{status},
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <insert id="insertSkuSpec" parameterType="com.example.ecommerce.entity.ProductSkuSpec">
+        INSERT INTO product_sku_spec (sku_id, spec_id, spec_value_id)
+        VALUES (#{skuId}, #{specId}, #{specValueId})
+    </insert>
+
+    <update id="updateSku" parameterType="com.example.ecommerce.entity.ProductSku">
+        UPDATE product_sku
+        SET price = #{price}, stock = #{stock}, image = #{image},
+            status = COALESCE(#{status}, status), update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND product_id = #{productId}
+    </update>
+
+    <update id="decreaseStock">
+        UPDATE product_sku
+        SET stock = stock - #{quantity}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{skuId} AND product_id = #{productId}
+          AND status = 1 AND stock &gt;= #{quantity}
+    </update>
+
+    <update id="increaseStock">
+        UPDATE product_sku
+        SET stock = stock + #{quantity}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{skuId}
+    </update>
+
+    <update id="increaseProductStockBySkuStock">
+        UPDATE product p
+        SET stock = (SELECT COALESCE(SUM(s.stock), 0) FROM product_sku s WHERE s.product_id = p.id),
+            update_time = CURRENT_TIMESTAMP
+        WHERE p.id = #{productId}
+    </update>
+</mapper>

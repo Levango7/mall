@@ -260,8 +260,17 @@
         const links = [
             { key: 'index', href: 'index.html', text: '首页' },
             { key: 'cart', href: 'cart.html', text: '购物车' },
-            { key: 'order', href: 'order.html', text: '订单' }
+            { key: 'order', href: 'order.html', text: '订单' },
+            { key: 'coupon-center', href: 'coupon-center.html', text: '领券中心' }
         ];
+        if (user) {
+            links.push({ key: 'address', href: 'address.html', text: '地址簿' });
+        }
+        if (user && Number(user.role) === 1) {
+            links.push({ key: 'admin-product', href: 'admin-product.html', text: '商品管理' });
+            links.push({ key: 'admin-payment', href: 'admin-payment.html', text: '支付运营' });
+            links.push({ key: 'admin-coupon', href: 'admin-coupon.html', text: '优惠券管理' });
+        }
         links.forEach(function (item) {
             const li = createElement('li', 'nav-item');
             const link = createElement('a', 'nav-link' + (activePage === item.key ? ' active' : ''), item.text);
@@ -575,6 +584,16 @@
         statusText: statusText,
         formatDate: formatDate,
         createIdempotencyKey: createIdempotencyKey,
+        assetUrl: function (url) {
+            const value = url === null || url === undefined ? '' : String(url).trim();
+            if (!value) {
+                return '';
+            }
+            if (/^https?:\/\//i.test(value) || value.indexOf('//') === 0) {
+                return value;
+            }
+            return basePath + value.replace(/^\/+/, '');
+        },
         resetCsrfToken: function () { csrfToken = null; }
     };
 })();

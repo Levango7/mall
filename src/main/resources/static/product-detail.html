@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>商品详情 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="index.html">商品列表</a></li>
+                <li class="breadcrumb-item active" aria-current="page">商品详情</li>
+            </ol>
+        </nav>
+        <div id="pageMessage"></div>
+        <div id="detailContent">
+            <div class="loading-state">正在加载商品详情...</div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const productId = Shop.positiveId(new URLSearchParams(window.location.search).get('id'));
+            const detailContent = document.getElementById('detailContent');
+
+            let product = null;
+            let skuData = null;
+            let selectedBySpec = {};
+            let selectedSku = null;
+
+            Shop.initNav('index').catch(function (error) {
+                if (error.status !== 401) {
+                    Shop.reportError(error);
+                }
+            });
+
+            function renderError(message) {
+                Shop.clear(detailContent);
+                const state = Shop.el('div', 'empty-state');
+                state.appendChild(Shop.el('p', 'mb-3', message));
+                const back = Shop.el('a', 'btn btn-primary btn-sm', '返回商品列表');
+                back.href = 'index.html';
+                state.appendChild(back);
+                detailContent.appendChild(state);
+            }
+
+            function priceRange() {
+                const prices = (skuData.skus || [])
+                    .filter(function (sku) { return Number(sku.status) === 1; })
+                    .map(function (sku) { return Number(sku.price); })
+                    .filter(function (value) { return Number.isFinite(value); });
+                if (prices.length === 0) {
+                    return Number(product.price || 0);
+                }
+                return Math.min.apply(null, prices);
+            }
+
+            function findSkuBySelection() {
+                const specIds = (skuData.specs || []).map(function (spec) { return spec.id; });
+                if (specIds.some(function (specId) { return !selectedBySpec[specId]; })) {
+                    return null;
+                }
+                return (skuData.skus || []).find(function (sku) {
+                    return specIds.every(function (specId) {
+                        return (sku.specValueIds || []).indexOf(selectedBySpec[specId]) >= 0;
+                    });
+                }) || null;
+            }
+
+            function selectionsFromSku(sku) {
+                const selections = {};
+                (skuData.specs || []).forEach(function (spec) {
+                    const match = (spec.values || []).find(function (value) {
+                        return (sku.specValueIds || []).indexOf(value.id) >= 0;
+                    });
+                    if (match) {
+                        selections[spec.id] = match.id;
+                    }
+                });
+                return selections;
+            }
+
+            function chooseSpecValue(specId, valueId) {
+                const next = Object.assign({}, selectedBySpec);
+                next[specId] = valueId;
+                const specIds = (skuData.specs || []).map(function (spec) { return spec.id; });
+                const complete = specIds.every(function (id) { return next[id]; });
+                if (complete) {
+                    const exact = (skuData.skus || []).find(function (sku) {
+                        return specIds.every(function (id) {
+                            return (sku.specValueIds || []).indexOf(next[id]) >= 0;
+                        });
+                    });
+                    if (exact) {
+                        selectedBySpec = next;
+                        return;
+                    }
+                }
+                // 当前组合不存在时，自动切换到包含该值的第一个可售 SKU，避免出现无法继续选择的情况
+                const candidate = (skuData.skus || []).find(function (sku) {
+                    return Number(sku.status) === 1 && Number(sku.stock) > 0
+                        && (sku.specValueIds || []).indexOf(valueId) >= 0;
+                });
+                selectedBySpec = candidate ? selectionsFromSku(candidate) : next;
+            }
+
+            function selectDefaultSku() {
+                const first = (skuData.skus || []).find(function (sku) {
+                    return Number(sku.status) === 1 && Number(sku.stock) > 0;
+                });
+                if (!first) {
+                    return;
+                }
+                selectedBySpec = {};
+                (skuData.specs || []).forEach(function (spec) {
+                    const match = (spec.values || []).find(function (value) {
+                        return (first.specValueIds || []).indexOf(value.id) >= 0;
+                    });
+                    if (match) {
+                        selectedBySpec[spec.id] = match.id;
+                    }
+                });
+            }
+
+            function render() {
+                Shop.clear(detailContent);
+                if (!product) {
+                    renderError('商品不存在或已下架。');
+                    return;
+                }
+
+                const offShelf = Number(product.status) === 0;
+                const hasSku = skuData && skuData.hasSku === true;
+                selectedSku = hasSku ? findSkuBySelection() : null;
+
+                const row = Shop.el('div', 'row g-4');
+                const mediaColumn = Shop.el('div', 'col-lg-5');
+                const mediaCard = Shop.el('div', 'product-detail-media-card');
+                mediaCard.appendChild(Shop.createImageFrame(
+                    selectedSku && selectedSku.image ? selectedSku.image : product.image,
+                    product.name,
+                    'product-detail-media'));
+                mediaColumn.appendChild(mediaCard);
+
+                const infoColumn = Shop.el('div', 'col-lg-7');
+                const info = Shop.el('div', 'product-detail-info');
+                info.appendChild(Shop.el('h1', 'h3 mb-2', product.name || '未命名商品'));
+                info.appendChild(Shop.el('p', 'text-muted', product.description || '暂无商品描述'));
+
+                let displayPrice = Number(product.price || 0);
+                let stockText = '';
+                let availableStock = 0;
+                if (hasSku) {
+                    if (selectedSku) {
+                        displayPrice = Number(selectedSku.price);
+                        availableStock = Number(selectedSku.stock || 0);
+                        stockText = availableStock > 0 ? ('库存 ' + availableStock + ' 件') : '该规格暂时缺货';
+                    } else {
+                        displayPrice = priceRange();
+                        stockText = '请选择完整规格';
+                    }
+                } else {
+                    availableStock = Number(product.stock || 0);
+                    stockText = availableStock > 0 ? ('库存 ' + availableStock + ' 件') : '暂时缺货';
+                }
+                info.appendChild(Shop.el('p', 'product-detail-price mb-1', Shop.money(displayPrice)));
+                info.appendChild(Shop.el('p', 'text-muted small mb-3', stockText));
+
+                if (hasSku) {
+                    const specBlock = Shop.el('div', 'spec-block');
+                    (skuData.specs || []).forEach(function (spec) {
+                        const group = Shop.el('div', 'spec-group');
+                        group.appendChild(Shop.el('div', 'spec-label', spec.name));
+                        const values = Shop.el('div', 'spec-values');
+                        (spec.values || []).forEach(function (value) {
+                            const selected = selectedBySpec[spec.id] === value.id;
+                            const button = Shop.el('button',
+                                'spec-option' + (selected ? ' active' : ''), value.value);
+                            button.type = 'button';
+                            button.disabled = offShelf;
+                            button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+                            button.addEventListener('click', function () {
+                                if (selectedBySpec[spec.id] === value.id) {
+                                    delete selectedBySpec[spec.id];
+                                } else {
+                                    chooseSpecValue(spec.id, value.id);
+                                }
+                                render();
+                            });
+                            values.appendChild(button);
+                        });
+                        group.appendChild(values);
+                        specBlock.appendChild(group);
+                    });
+                    info.appendChild(specBlock);
+                }
+
+                const quantityRow = Shop.el('div', 'd-flex align-items-center gap-2 mb-3');
+                quantityRow.appendChild(Shop.el('label', 'form-label mb-0', '购买数量'));
+                const quantityInput = document.createElement('input');
+                quantityInput.type = 'number';
+                quantityInput.min = '1';
+                quantityInput.max = String(Math.max(availableStock, 1));
+                quantityInput.value = '1';
+                quantityInput.className = 'form-control product-quantity';
+                quantityInput.setAttribute('aria-label', '购买数量');
+                quantityRow.appendChild(quantityInput);
+                info.appendChild(quantityRow);
+
+                const actions = Shop.el('div', 'd-flex flex-wrap gap-2');
+                const addButton = Shop.el('button', 'btn btn-primary px-4', '加入购物车');
+                addButton.type = 'button';
+                const cartLink = Shop.el('a', 'btn btn-outline-secondary', '去购物车');
+                cartLink.href = 'cart.html';
+                actions.appendChild(addButton);
+                actions.appendChild(cartLink);
+                info.appendChild(actions);
+
+                function refreshButtonState() {
+                    const quantity = Number(quantityInput.value);
+                    const quantityValid = Number.isInteger(quantity) && quantity >= 1 && quantity <= 100;
+                    const canBuy = !offShelf && availableStock > 0 && quantityValid
+                        && (!hasSku || (selectedSku && Number(selectedSku.status) === 1));
+                    addButton.disabled = !canBuy;
+                    if (offShelf) {
+                        addButton.textContent = '商品已下架';
+                    } else if (hasSku && !selectedSku) {
+                        addButton.textContent = '请选择规格';
+                    } else if (availableStock <= 0) {
+                        addButton.textContent = '暂时缺货';
+                    } else {
+                        addButton.textContent = '加入购物车';
+                    }
+                }
+
+                quantityInput.addEventListener('input', refreshButtonState);
+                addButton.addEventListener('click', function () {
+                    const quantity = Number(quantityInput.value);
+                    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
+                        Shop.showMessage('购买数量必须为 1-100 的整数', 'warning', '#pageMessage');
+                        return;
+                    }
+                    addToCart(quantity, addButton);
+                });
+                refreshButtonState();
+
+                infoColumn.appendChild(info);
+                row.appendChild(mediaColumn);
+                row.appendChild(infoColumn);
+                detailContent.appendChild(row);
+            }
+
+            async function addToCart(quantity, button) {
+                if (button.dataset.busy === '1') {
+                    return;
+                }
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(button, true, '正在加入...');
+                try {
+                    const user = await Shop.loadUser();
+                    if (!user) {
+                        Shop.redirectToLogin();
+                        return;
+                    }
+                    const params = { productId: product.id, quantity: quantity };
+                    if (skuData && skuData.hasSku === true) {
+                        if (!selectedSku) {
+                            Shop.showMessage('请先选择完整规格', 'warning', '#pageMessage');
+                            return;
+                        }
+                        params.skuId = selectedSku.id;
+                    }
+                    await Shop.api('/cart/add', { method: 'POST', params: params });
+                    Shop.showMessage('已加入购物车', 'success', '#pageMessage');
+                } catch (error) {
+                    if (error.status !== 401 && !error.redirected) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    Shop.setBusy(button, false);
+                }
+            }
+
+            async function load() {
+                if (productId === null) {
+                    renderError('缺少有效的商品 ID。');
+                    return;
+                }
+                try {
+                    const results = await Promise.all([
+                        Shop.api('/product/detail/' + encodeURIComponent(productId)),
+                        Shop.api('/product/' + encodeURIComponent(productId) + '/skus')
+                    ]);
+                    product = results[0];
+                    skuData = results[1];
+                    if (!product) {
+                        renderError('商品不存在或已下架。');
+                        return;
+                    }
+                    if (skuData && skuData.hasSku === true) {
+                        selectDefaultSku();
+                    }
+                    render();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                    renderError(error.status === 404 ? '商品不存在或已下架。' : '商品详情加载失败，请稍后重试。');
+                }
+            }
+
+            load();
+        })();
+    </script>
+</body>
+</html>

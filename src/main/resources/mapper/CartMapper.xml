@@ -5,6 +5,7 @@
         <id column="id" property="id"/>
         <result column="user_id" property="userId"/>
         <result column="product_id" property="productId"/>
+        <result column="sku_id" property="skuId"/>
         <result column="quantity" property="quantity"/>
         <result column="create_time" property="createTime"/>
         <result column="update_time" property="updateTime"/>
@@ -19,7 +20,7 @@
     </select>
 
     <select id="findByUserId" resultMap="cartMap">
-        SELECT * FROM cart WHERE user_id = #{userId} ORDER BY id
+        SELECT * FROM cart WHERE user_id = #{userId} ORDER BY update_time DESC, id DESC
     </select>
 
     <select id="findByUserIdAndIds" resultMap="cartMap">
@@ -29,20 +30,42 @@
     </select>
 
     <select id="findByUserIdAndProductId" resultMap="cartMap">
-        SELECT * FROM cart WHERE user_id = #{userId} AND product_id = #{productId}
+        SELECT * FROM cart WHERE user_id = #{userId} AND product_id = #{productId} AND sku_id IS NULL
+    </select>
+
+    <select id="findByUserIdAndSkuId" resultMap="cartMap">
+        SELECT * FROM cart WHERE user_id = #{userId} AND sku_id = #{skuId}
     </select>
 
     <insert id="insert" parameterType="com.example.ecommerce.entity.Cart"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
-        INSERT INTO cart (user_id, product_id, quantity, create_time, update_time)
-        VALUES (#{userId}, #{productId}, #{quantity}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        INSERT INTO cart (user_id, product_id, sku_id, quantity, create_time, update_time)
+        VALUES (#{userId}, #{productId}, #{skuId}, #{quantity}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     </insert>
 
     <update id="increaseQuantity">
         UPDATE cart
         SET quantity = quantity + #{quantity}, update_time = CURRENT_TIMESTAMP
-        WHERE user_id = #{userId} AND product_id = #{productId} AND quantity + #{quantity} &lt;= 100
+        WHERE user_id = #{userId} AND product_id = #{productId} AND sku_id IS NULL
+          AND quantity + #{quantity} &lt;= 100
     </update>
+
+    <update id="increaseQuantityBySku">
+        UPDATE cart
+        SET quantity = quantity + #{quantity}, update_time = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId} AND sku_id = #{skuId}
+          AND quantity + #{quantity} &lt;= 100
+    </update>
+
+    <update id="updateSku">
+        UPDATE cart
+        SET sku_id = #{skuId}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND user_id = #{userId}
+    </update>
+
+    <select id="sumQuantityByUserId" resultType="int">
+        SELECT COALESCE(SUM(quantity), 0) FROM cart WHERE user_id = #{userId}
+    </select>
 
     <update id="updateByIdAndUserId">
         UPDATE cart

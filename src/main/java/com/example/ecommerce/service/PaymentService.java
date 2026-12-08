@@ -3,6 +3,7 @@ package com.example.ecommerce.service;
 import com.example.ecommerce.dto.PaymentCreateRequest;
 import com.example.ecommerce.dto.PaymentNotifyResult;
 import com.example.ecommerce.dto.PaymentView;
+import com.example.ecommerce.payment.PaymentNotification;
 import com.example.ecommerce.payment.PaymentUrls;
 
 import java.util.Map;
@@ -17,6 +18,8 @@ public interface PaymentService {
     PaymentView sync(Long userId, boolean admin, String paymentNo);
 
     PaymentNotifyResult handleNotify(Map<String, String> params);
+
+    PaymentNotifyResult handleNotification(PaymentNotification notification);
 
     String handleReturn(Map<String, String> params, PaymentUrls urls);
 

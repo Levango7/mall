@@ -20,9 +20,33 @@
             <a class="btn btn-outline-secondary btn-sm" href="order.html" id="allOrdersLink" hidden>返回全部订单</a>
         </div>
         <div id="pageMessage"></div>
+        <div class="order-toolbar card mb-3" id="orderToolbar" hidden>
+            <div class="card-body d-flex flex-wrap align-items-end gap-2">
+                <div>
+                    <label for="statusFilter" class="form-label small mb-1">订单状态</label>
+                    <select class="form-select form-select-sm" id="statusFilter">
+                        <option value="">全部状态</option>
+                        <option value="0">待支付</option>
+                        <option value="1">已支付</option>
+                        <option value="2">已发货</option>
+                        <option value="3">已完成</option>
+                        <option value="4">已取消</option>
+                        <option value="5">已退款</option>
+                    </select>
+                </div>
+                <div id="adminUserFilter" hidden>
+                    <label for="userFilter" class="form-label small mb-1">用户 ID</label>
+                    <input type="number" min="1" class="form-control form-control-sm" id="userFilter"
+                           placeholder="全部用户">
+                </div>
+                <button type="button" class="btn btn-outline-primary btn-sm" id="applyFilterBtn">筛选</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="resetFilterBtn">重置</button>
+            </div>
+        </div>
         <div id="orderList">
             <div class="loading-state">正在加载订单...</div>
         </div>
+        <div id="orderPager" class="order-pager" hidden></div>
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
@@ -35,25 +59,79 @@
             const pageTitle = document.getElementById('pageTitle');
             const pageSubtitle = document.getElementById('pageSubtitle');
             const allOrdersLink = document.getElementById('allOrdersLink');
+            const orderToolbar = document.getElementById('orderToolbar');
+            const orderPager = document.getElementById('orderPager');
+            const statusFilter = document.getElementById('statusFilter');
+            const userFilter = document.getElementById('userFilter');
+            const adminUserFilter = document.getElementById('adminUserFilter');
+            const applyFilterBtn = document.getElementById('applyFilterBtn');
+            const resetFilterBtn = document.getElementById('resetFilterBtn');
             const requestedOrderId = Shop.queryOrderId();
 
+            const PAGE_SIZE = 10;
             let currentUser = null;
             let loadVersion = 0;
             let actionPending = false;
             let refundsByOrderId = {};
+            let refundDeadlines = {};
+            let paymentChannels = [];
+            let pageInfo = null;
+            let deadlineRequestVersion = 0;
+            let currentPage = 1;
+            let statusValue = null;
+            let userFilterValue = null;
+            let countdownTimer = null;
+
+            async function loadPaymentChannels() {
+                try {
+                    const data = await Shop.api('/payment/channels');
+                    paymentChannels = Array.isArray(data) ? data : [];
+                } catch (error) {
+                    paymentChannels = [];
+                }
+            }
+
+            function bindFilters() {
+                applyFilterBtn.addEventListener('click', function () {
+                    statusValue = statusFilter.value === '' ? null : Number(statusFilter.value);
+                    userFilterValue = currentUser && Number(currentUser.role) === 1
+                        ? Shop.positiveId(userFilter.value) : null;
+                    currentPage = 1;
+                    loadOrderList();
+                });
+                resetFilterBtn.addEventListener('click', function () {
+                    statusFilter.value = '';
+                    userFilter.value = '';
+                    statusValue = null;
+                    userFilterValue = null;
+                    currentPage = 1;
+                    loadOrderList();
+                });
+                statusFilter.addEventListener('change', function () {
+                    statusValue = statusFilter.value === '' ? null : Number(statusFilter.value);
+                    currentPage = 1;
+                    loadOrderList();
+                });
+            }
 
             async function initialize() {
                 try {
                     currentUser = await Shop.requireUser('order');
+                    await loadPaymentChannels();
                     if (requestedOrderId !== null) {
                         pageTitle.textContent = '订单详情';
                         allOrdersLink.hidden = false;
+                        orderToolbar.hidden = true;
+                        orderPager.hidden = true;
                         await loadOrderDetail(requestedOrderId);
                     } else {
                         allOrdersLink.hidden = true;
+                        orderToolbar.hidden = false;
+                        adminUserFilter.hidden = !(currentUser && Number(currentUser.role) === 1);
+                        bindFilters();
                         if (Number(currentUser.role) === 1) {
                             pageTitle.textContent = '全部订单';
-                            pageSubtitle.textContent = '管理员可查看订单并执行发货；其他操作仍由后端校验权限。';
+                            pageSubtitle.textContent = '管理员可分页查看全部订单、按状态或用户筛选，并填写物流信息发货。';
                         }
                         await loadOrderList();
                     }
@@ -103,7 +181,7 @@
                 const table = Shop.el('table', 'table table-sm align-middle order-items-table');
                 const thead = document.createElement('thead');
                 const headRow = document.createElement('tr');
-                ['商品', '单价', '数量', '小计'].forEach(function (label, index) {
+                ['商品', '单价', '数量', '小计 / 售后'].forEach(function (label, index) {
                     const th = Shop.el('th', index >= 2 ? 'text-end' : '', label);
                     th.scope = 'col';
                     headRow.appendChild(th);
@@ -131,7 +209,19 @@
                         const subtotal = item.subtotal !== null && item.subtotal !== undefined
                             ? item.subtotal
                             : Number(item.price || 0) * Number(item.quantity || 0);
-                        row.appendChild(Shop.el('td', 'text-end text-nowrap fw-semibold', Shop.money(subtotal)));
+                        const amountCell = document.createElement('td');
+                        amountCell.className = 'text-end text-nowrap';
+                        amountCell.appendChild(Shop.el('div', 'fw-semibold', Shop.money(subtotal)));
+                        if (Number(item.refundedQuantity) > 0 || Number(item.refundedAmount) > 0) {
+                            amountCell.appendChild(Shop.el('div', 'text-muted small',
+                                '已退 ' + Number(item.refundedQuantity || 0) + ' 件 · '
+                                + Shop.money(item.refundedAmount)));
+                        }
+                        if (Number(item.discountAmount) > 0) {
+                            amountCell.appendChild(Shop.el('div', 'text-muted small',
+                                '优惠 ' + Shop.money(item.discountAmount)));
+                        }
+                        row.appendChild(amountCell);
                         tbody.appendChild(row);
                     });
                 }
@@ -162,6 +252,105 @@
                 return button;
             }
 
+            function createShipButton(order) {
+                const button = Shop.el('button', 'btn btn-sm order-action-btn btn-success', '标记发货');
+                button.type = 'button';
+                button.dataset.action = 'SHIP';
+                button.addEventListener('click', function () {
+                    shipOrder(order, button);
+                });
+                button.disabled = actionPending;
+                return button;
+            }
+
+            function createAddressButton(order) {
+                const button = Shop.el('button', 'btn btn-sm order-action-btn btn-outline-primary', '修改收货信息');
+                button.type = 'button';
+                button.addEventListener('click', function () {
+                    editOrderAddress(order, button);
+                });
+                button.disabled = actionPending;
+                return button;
+            }
+
+            function createRebuyButton(order) {
+                const button = Shop.el('button', 'btn btn-sm order-action-btn btn-outline-primary', '再次购买');
+                button.type = 'button';
+                button.addEventListener('click', function () {
+                    rebuyOrder(order, button);
+                });
+                button.disabled = actionPending;
+                return button;
+            }
+
+            function createDeleteButton(order) {
+                const button = Shop.el('button', 'btn btn-sm order-action-btn btn-outline-danger', '删除订单');
+                button.type = 'button';
+                button.addEventListener('click', function () {
+                    deleteOrder(order, button);
+                });
+                button.disabled = actionPending;
+                return button;
+            }
+
+            function statusForRefund(refund) {
+                return Number(refund && refund.status);
+            }
+
+            const EVIDENCE_TYPES = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
+            const EVIDENCE_MAX_COUNT = 5;
+            const EVIDENCE_MAX_BYTES = 5 * 1024 * 1024;
+
+            function validateEvidenceFiles(files) {
+                if (files.length > EVIDENCE_MAX_COUNT) {
+                    throw new Error('最多选择 ' + EVIDENCE_MAX_COUNT + ' 个凭证文件');
+                }
+                files.forEach(function (file) {
+                    if (file.size > EVIDENCE_MAX_BYTES) {
+                        throw new Error('“' + file.name + '”超过 5MB');
+                    }
+                    const parts = String(file.name || '').split('.');
+                    const extension = parts.length > 1 ? parts.pop().toLowerCase() : '';
+                    if (EVIDENCE_TYPES.indexOf(extension) < 0) {
+                        throw new Error('“' + file.name + '”格式不支持，仅限 jpg/jpeg/png/webp/pdf');
+                    }
+                });
+            }
+
+            function formatFileSize(size) {
+                const value = Number(size);
+                if (!Number.isFinite(value) || value <= 0) {
+                    return '';
+                }
+                if (value < 1024) {
+                    return value + ' B';
+                }
+                if (value < 1024 * 1024) {
+                    return (value / 1024).toFixed(1) + ' KB';
+                }
+                return (value / 1024 / 1024).toFixed(1) + ' MB';
+            }
+
+            async function uploadEvidenceFiles(refundNo, files) {
+                const failed = [];
+                for (const file of files) {
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    try {
+                        await Shop.api('/refund/' + encodeURIComponent(refundNo) + '/attachments', {
+                            method: 'POST',
+                            data: formData
+                        });
+                    } catch (error) {
+                        failed.push(file.name);
+                        if (error.status === 401) {
+                            break;
+                        }
+                    }
+                }
+                return failed;
+            }
+
             function refundsOf(order) {
                 const orderId = Shop.positiveId(order && order.id);
                 return orderId === null ? [] : (refundsByOrderId[orderId] || []);
@@ -169,8 +358,13 @@
 
             function hasInflightRefund(order) {
                 return refundsOf(order).some(function (refund) {
-                    return [0, 1].indexOf(Number(refund.status)) >= 0;
+                    return [0, 1, 6, 7].indexOf(Number(refund.status)) >= 0;
                 });
+            }
+
+            function refundWindowClosed(order) {
+                const deadline = refundDeadlines[String(order.id)];
+                return Boolean(deadline) && Date.now() > Date.parse(deadline);
             }
 
             function remainingRefundAmount(order) {
@@ -208,7 +402,25 @@
                 refunds.forEach(function (refund) {
                     const item = Shop.el('div', 'refund-record mt-2');
                     item.appendChild(Shop.el('div', 'fw-semibold small',
-                        '退款 ' + Shop.money(refund.amount) + ' · ' + (refund.statusText || '未知状态')));
+                        (refund.refundTypeText || '仅退款') + ' ' + Shop.money(refund.amount)
+                        + ' · ' + (refund.statusText || '未知状态')));
+                    if (Array.isArray(refund.items) && refund.items.length > 0) {
+                        const detail = refund.items.map(function (refundItem) {
+                            return '明细 #' + refundItem.orderItemId + ' × ' + refundItem.quantity
+                                + '（退款 ' + Shop.money(refundItem.refundAmount) + '）';
+                        }).join('；');
+                        item.appendChild(Shop.el('div', 'text-muted small mt-1', detail));
+                    }
+                    if (refund.returnAddress && [6, 7, 1, 2].indexOf(statusForRefund(refund)) >= 0) {
+                        item.appendChild(Shop.el('div', 'small mt-1',
+                            '退货地址：' + refund.returnRecipientName + ' ' + refund.returnPhone
+                            + '，' + refund.returnAddress));
+                    }
+                    if (refund.returnShippingCompany || refund.returnShippingNo) {
+                        item.appendChild(Shop.el('div', 'text-muted small',
+                            '退回物流：' + (refund.returnShippingCompany || '') + ' '
+                            + (refund.returnShippingNo || '')));
+                    }
                     const parts = ['退款单号：' + (refund.refundNo || '—')];
                     if (refund.reason) {
                         parts.push('申请原因：' + refund.reason);
@@ -224,31 +436,197 @@
                     }
                     item.appendChild(Shop.el('div', 'text-muted small mt-1', parts.join('　')));
 
-                    const status = Number(refund.status);
-                    if (status === 0 || (status === 1 && isAdmin)) {
-                        const actions = Shop.el('div', 'order-actions mt-2');
-                        if (status === 0 && isAdmin) {
-                            actions.appendChild(createRefundButton('同意退款', 'btn-success', function () {
-                                approveRefund(refund);
-                            }));
-                            actions.appendChild(createRefundButton('拒绝退款', 'btn-outline-danger', function () {
-                                rejectRefund(refund);
-                            }));
-                        } else if (status === 0) {
-                            actions.appendChild(createRefundButton('撤回申请', 'btn-outline-secondary', function () {
-                                cancelRefund(refund);
-                            }));
-                        }
-                        if (status === 1) {
-                            actions.appendChild(createRefundButton('查询渠道结果', 'btn-outline-primary', function () {
-                                syncRefund(refund);
-                            }));
-                        }
+                    const status = statusForRefund(refund);
+                    const actions = Shop.el('div', 'order-actions mt-2');
+                    let hasActions = false;
+                    if (status === 0 && isAdmin) {
+                        const approveLabel = Number(refund.refundType) === 2 ? '同意退货' : '同意退款';
+                        actions.appendChild(createRefundButton(approveLabel, 'btn-success', function () {
+                            approveRefund(refund);
+                        }));
+                        actions.appendChild(createRefundButton('拒绝售后', 'btn-outline-danger', function () {
+                            rejectRefund(refund);
+                        }));
+                        hasActions = true;
+                    } else if (status === 0) {
+                        actions.appendChild(createRefundButton('撤回申请', 'btn-outline-secondary', function () {
+                            cancelRefund(refund);
+                        }));
+                        hasActions = true;
+                    }
+                    if (status === 6 && !isAdmin) {
+                        actions.appendChild(createRefundButton('填写退货物流', 'btn-outline-primary', function () {
+                            shipReturn(refund);
+                        }));
+                        hasActions = true;
+                    }
+                    if (status === 7 && isAdmin) {
+                        actions.appendChild(createRefundButton('确认收货并退款', 'btn-success', function () {
+                            confirmReturnReceipt(refund);
+                        }));
+                        hasActions = true;
+                    }
+                    if (status === 1 && isAdmin) {
+                        actions.appendChild(createRefundButton('查询渠道结果', 'btn-outline-primary', function () {
+                            syncRefund(refund);
+                        }));
+                        hasActions = true;
+                    }
+                    if (hasActions) {
                         item.appendChild(actions);
                     }
+                    item.appendChild(createRefundExtra(refund, status, isAdmin));
                     block.appendChild(item);
                 });
                 return block;
+            }
+
+            /** 售后凭证与操作时间线：按需加载，避免订单列表逐单请求 */
+            function createRefundExtra(refund, status, isAdmin) {
+                const wrap = Shop.el('div', 'refund-extra mt-2');
+                const toolbar = Shop.el('div', 'order-actions');
+                const panel = Shop.el('div', 'refund-extra-panel d-none mt-2');
+                const attachmentBox = Shop.el('div', 'mb-2');
+                const timelineBox = Shop.el('div');
+                panel.appendChild(attachmentBox);
+                panel.appendChild(timelineBox);
+
+                toolbar.appendChild(createRefundButton('凭证', 'btn-outline-secondary', async function () {
+                    panel.classList.remove('d-none');
+                    attachmentBox.classList.remove('d-none');
+                    await loadAttachments();
+                }));
+                toolbar.appendChild(createRefundButton('售后进度', 'btn-outline-secondary', async function () {
+                    panel.classList.remove('d-none');
+                    timelineBox.classList.remove('d-none');
+                    await loadTimeline();
+                }));
+
+                function attachmentLine(file) {
+                    const line = Shop.el('div', 'refund-attachment-line');
+                    const link = Shop.el('a', 'refund-attachment-link', file.fileName || '凭证');
+                    link.href = Shop.assetUrl(file.fileUrl);
+                    link.target = '_blank';
+                    link.rel = 'noopener';
+                    line.appendChild(link);
+                    const meta = [(file.uploaderRoleText || ''),
+                        formatFileSize(file.fileSize)].filter(Boolean).join(' ');
+                    if (meta) {
+                        line.appendChild(Shop.el('span', 'text-muted', meta));
+                    }
+                    if (status === 0 && !isAdmin) {
+                        const remove = Shop.el('button', 'btn btn-sm btn-link text-danger p-0', '删除');
+                        remove.type = 'button';
+                        remove.addEventListener('click', async function () {
+                            if (!window.confirm('确定删除该凭证？')) {
+                                return;
+                            }
+                            try {
+                                await Shop.api('/refund/' + encodeURIComponent(refund.refundNo)
+                                    + '/attachments/' + encodeURIComponent(file.id), { method: 'DELETE' });
+                                await loadAttachments();
+                                Shop.showMessage('凭证已删除', 'success', '#pageMessage');
+                            } catch (error) {
+                                if (error.status !== 401) {
+                                    Shop.reportError(error, '#pageMessage');
+                                }
+                            }
+                        });
+                        line.appendChild(remove);
+                    }
+                    return line;
+                }
+
+                async function loadAttachments() {
+                    attachmentBox.textContent = '正在加载凭证...';
+                    try {
+                        const files = await Shop.api('/refund/'
+                            + encodeURIComponent(refund.refundNo) + '/attachments');
+                        attachmentBox.textContent = '';
+                        attachmentBox.appendChild(Shop.el('div', 'fw-semibold', '申请凭证'));
+                        if (!Array.isArray(files) || files.length === 0) {
+                            attachmentBox.appendChild(Shop.el('div', 'text-muted', '暂无凭证'));
+                            return;
+                        }
+                        files.forEach(function (file) {
+                            attachmentBox.appendChild(attachmentLine(file));
+                        });
+                    } catch (error) {
+                        if (error.status === 401) {
+                            return;
+                        }
+                        attachmentBox.textContent = '';
+                        attachmentBox.appendChild(Shop.el('div', 'text-muted', '凭证加载失败'));
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+
+                async function loadTimeline() {
+                    timelineBox.textContent = '正在加载售后进度...';
+                    try {
+                        const logs = await Shop.api('/refund/'
+                            + encodeURIComponent(refund.refundNo) + '/audit-logs');
+                        timelineBox.textContent = '';
+                        timelineBox.appendChild(Shop.el('div', 'fw-semibold', '售后进度'));
+                        if (!Array.isArray(logs) || logs.length === 0) {
+                            timelineBox.appendChild(Shop.el('div', 'text-muted', '暂无操作记录'));
+                            return;
+                        }
+                        logs.forEach(function (log) {
+                            const text = Shop.formatDate(log.createTime) + '　'
+                                + (log.actionText || log.action || '')
+                                + (log.operatorRoleText ? '（' + log.operatorRoleText + '）' : '')
+                                + (log.remark ? '：' + log.remark : '');
+                            timelineBox.appendChild(Shop.el('div', 'refund-timeline-line', text));
+                        });
+                    } catch (error) {
+                        if (error.status === 401) {
+                            return;
+                        }
+                        timelineBox.textContent = '';
+                        timelineBox.appendChild(Shop.el('div', 'text-muted', '售后进度加载失败'));
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+
+                if (status === 0 && !isAdmin && refund.refundNo) {
+                    const picker = document.createElement('input');
+                    picker.type = 'file';
+                    picker.multiple = true;
+                    picker.accept = '.jpg,.jpeg,.png,.webp,.pdf';
+                    picker.className = 'd-none';
+                    picker.addEventListener('change', async function () {
+                        const files = Array.prototype.slice.call(picker.files || []);
+                        picker.value = '';
+                        if (files.length === 0) {
+                            return;
+                        }
+                        try {
+                            validateEvidenceFiles(files);
+                        } catch (error) {
+                            Shop.showMessage(error.message, 'warning', '#pageMessage');
+                            return;
+                        }
+                        panel.classList.remove('d-none');
+                        attachmentBox.classList.remove('d-none');
+                        attachmentBox.textContent = '正在上传凭证...';
+                        const failed = await uploadEvidenceFiles(refund.refundNo, files);
+                        await loadAttachments();
+                        if (failed.length > 0) {
+                            Shop.showMessage('部分凭证上传失败：' + failed.join('、'), 'warning', '#pageMessage');
+                        } else {
+                            Shop.showMessage('凭证已上传', 'success', '#pageMessage');
+                        }
+                    });
+                    toolbar.appendChild(createRefundButton('上传凭证', 'btn-outline-primary', function () {
+                        picker.click();
+                    }));
+                    wrap.appendChild(picker);
+                }
+
+                wrap.appendChild(toolbar);
+                wrap.appendChild(panel);
+                return wrap;
             }
 
             function createOrderActions(order) {
@@ -259,21 +637,48 @@
                 if (!isAdmin && status === 0) {
                     actions.appendChild(createPayButton(order));
                     actions.appendChild(createActionButton(order, 'CANCEL', '取消订单', 'btn-outline-danger'));
+                    actions.appendChild(createAddressButton(order));
                 }
                 if (isAdmin && status === 1) {
-                    actions.appendChild(createActionButton(order, 'SHIP', '标记发货', 'btn-success'));
+                    actions.appendChild(createShipButton(order));
                 }
                 if (!isAdmin && status === 2) {
                     actions.appendChild(createActionButton(order, 'CONFIRM', '确认收货', 'btn-success'));
                 }
+                if (!isAdmin && status >= 1) {
+                    actions.appendChild(createRebuyButton(order));
+                }
+                if (!isAdmin && [3, 4, 5].indexOf(status) >= 0) {
+                    actions.appendChild(createDeleteButton(order));
+                }
                 const remaining = remainingRefundAmount(order);
-                if (!isAdmin && [1, 2, 3].indexOf(status) >= 0 && !hasInflightRefund(order) && remaining > 0) {
-                    const button = createRefundButton(
-                        remaining < Number(order.totalAmount || 0) ? '继续退款' : '申请退款',
-                        'btn-outline-warning', function () {
-                            applyRefund(order, button, remaining);
+                if (!isAdmin && [1, 2, 3].indexOf(status) >= 0 && refundWindowClosed(order)) {
+                    actions.appendChild(Shop.el('span', 'text-muted small align-self-center',
+                        '已超过售后申请期限'));
+                }
+                if (!isAdmin && [1, 2, 3].indexOf(status) >= 0 && !refundWindowClosed(order)
+                        && !hasInflightRefund(order) && remaining > 0) {
+                    if (Number(order.refundMode) === 1) {
+                        const amountButton = createRefundButton('申请金额退款', 'btn-outline-warning', function () {
+                            applyRefund(order, amountButton, remaining);
                         });
-                    actions.appendChild(button);
+                        amountButton.title = '该订单已有金额模式退款，不能切换为按商品明细退款';
+                        actions.appendChild(amountButton);
+                    } else {
+                        const button = createRefundButton(
+                            remaining < Number(order.totalAmount || 0) ? '继续申请售后' : '申请退款 / 退货',
+                            'btn-outline-warning', function () {
+                                openAfterSaleDialog(order, button, remaining);
+                            });
+                        actions.appendChild(button);
+                        if (order.refundMode == null) {
+                            const legacy = createRefundButton('金额退款', 'btn-link btn-sm', function () {
+                                applyRefund(order, legacy, remaining);
+                            });
+                            legacy.title = '兼容旧版：直接输入退款金额，不关联商品数量；一旦使用，本单不能再切换为明细模式';
+                            actions.appendChild(legacy);
+                        }
+                    }
                 }
 
                 if (requestedOrderId === null) {
@@ -282,6 +687,44 @@
                     actions.appendChild(detailLink);
                 }
                 return actions;
+            }
+
+            function paymentStatusText(status) {
+                switch (Number(status)) {
+                    case 0: return '待支付';
+                    case 1: return '支付成功';
+                    case 2: return '已关闭';
+                    case 3: return '异常待处理';
+                    case 4: return '已退款';
+                    default: return '未知状态';
+                }
+            }
+
+            function createAmountSummary(order) {
+                const block = Shop.el('div', 'order-amounts');
+                const goodsAmount = order.goodsAmount !== null && order.goodsAmount !== undefined
+                    ? order.goodsAmount : order.totalAmount;
+                function addLine(label, value, valueClass) {
+                    const line = Shop.el('div', 'order-amount-line');
+                    line.appendChild(Shop.el('span', 'text-muted', label));
+                    line.appendChild(Shop.el('span', valueClass || '', value));
+                    block.appendChild(line);
+                }
+                addLine('商品总额', Shop.money(goodsAmount));
+                const discount = Number(order.discountAmount || 0);
+                if (discount > 0) {
+                    addLine('优惠抵扣', '-' + Shop.money(discount), 'text-danger');
+                    if (order.couponNo) {
+                        block.appendChild(Shop.el('div', 'text-muted small', '优惠券号：' + order.couponNo));
+                    }
+                }
+                addLine('应付金额', Shop.money(order.totalAmount), 'total-price');
+                if (order.payment && order.payment.paymentNo) {
+                    block.appendChild(Shop.el('div', 'text-muted small',
+                        '支付单：' + order.payment.paymentNo + ' · ' + paymentStatusText(order.payment.status)
+                        + (order.payment.paidTime ? ' · ' + Shop.formatDate(order.payment.paidTime) : '')));
+                }
+                return block;
             }
 
             function createOrderCard(order) {
@@ -306,7 +749,17 @@
                 if (metaParts.length > 0) {
                     heading.appendChild(Shop.el('div', 'order-meta mt-1', metaParts.join('　')));
                 }
-                header.appendChild(heading);
+                if (Number(order.status) === 0) {
+                    const remaining = Number(order.remainingSeconds);
+                    if (Number.isFinite(remaining) && remaining > 0) {
+                        const countdown = Shop.el('span', 'order-countdown');
+                        countdown.dataset.deadline = String(Date.now() + remaining * 1000);
+                        countdown.textContent = '支付剩余 ' + formatDuration(remaining);
+                        header.appendChild(countdown);
+                    } else {
+                        header.appendChild(Shop.el('span', 'order-countdown expired', '支付已超时，等待系统关闭'));
+                    }
+                }
                 header.appendChild(Shop.createStatusBadge(order));
                 card.appendChild(header);
 
@@ -318,13 +771,29 @@
                     createInfoTerm('收货地址', order.recipientAddress)
                 ]);
                 card.appendChild(recipient);
+
+                const logistics = document.createElement('dl');
+                logistics.className = 'recipient-grid logistics-grid';
+                if (order.shippingCompany) {
+                    logistics.appendChild(createInfoTerm('物流公司', order.shippingCompany));
+                }
+                if (order.shippingNo) {
+                    logistics.appendChild(createInfoTerm('运单号', order.shippingNo));
+                }
+                if (order.shipTime) {
+                    logistics.appendChild(createInfoTerm('发货时间', Shop.formatDate(order.shipTime)));
+                }
+                if (order.completeTime) {
+                    logistics.appendChild(createInfoTerm('完成时间', Shop.formatDate(order.completeTime)));
+                }
+                if (logistics.children.length > 0) {
+                    card.appendChild(logistics);
+                }
+
                 card.appendChild(createItemsTable(order));
 
                 const footer = Shop.el('div', 'order-footer');
-                const total = Shop.el('div', null);
-                total.appendChild(Shop.el('span', 'text-muted me-2', '订单总额'));
-                total.appendChild(Shop.el('span', 'total-price', Shop.money(order.totalAmount)));
-                footer.appendChild(total);
+                footer.appendChild(createAmountSummary(order));
                 footer.appendChild(createOrderActions(order));
                 card.appendChild(footer);
 
@@ -346,6 +815,7 @@
                     fragment.appendChild(createOrderCard(order));
                 });
                 orderList.appendChild(fragment);
+                startCountdownTimer();
             }
 
             async function loadRefunds() {
@@ -370,19 +840,110 @@
                 }
             }
 
+            function renderPager() {
+                Shop.clear(orderPager);
+                if (!pageInfo || Number(pageInfo.total) <= 0) {
+                    orderPager.hidden = true;
+                    return;
+                }
+                orderPager.hidden = false;
+                const totalPages = Number(pageInfo.totalPages) || 0;
+                const page = Number(pageInfo.page) || 1;
+                orderPager.appendChild(Shop.el('span', 'order-pager-text',
+                    '第 ' + page + ' / ' + Math.max(totalPages, 1) + ' 页，共 ' + pageInfo.total + ' 条'));
+
+                const actions = Shop.el('div', 'order-pager-actions');
+                const previous = Shop.el('button', 'btn btn-outline-secondary btn-sm', '上一页');
+                previous.type = 'button';
+                previous.disabled = page <= 1;
+                previous.addEventListener('click', function () {
+                    if (page > 1) {
+                        currentPage = page - 1;
+                        loadOrderList();
+                    }
+                });
+                const next = Shop.el('button', 'btn btn-outline-secondary btn-sm', '下一页');
+                next.type = 'button';
+                next.disabled = totalPages === 0 || page >= totalPages;
+                next.addEventListener('click', function () {
+                    if (totalPages > 0 && page < totalPages) {
+                        currentPage = page + 1;
+                        loadOrderList();
+                    }
+                });
+                actions.appendChild(previous);
+                actions.appendChild(next);
+                orderPager.appendChild(actions);
+            }
+
+            function formatDuration(totalSeconds) {
+                const seconds = Math.max(0, Math.floor(totalSeconds));
+                const hours = Math.floor(seconds / 3600);
+                const minutes = Math.floor((seconds % 3600) / 60);
+                const rest = seconds % 60;
+                const two = function (value) { return String(value).padStart(2, '0'); };
+                return hours > 0
+                    ? hours + ':' + two(minutes) + ':' + two(rest)
+                    : two(minutes) + ':' + two(rest);
+            }
+
+            function tickCountdowns() {
+                document.querySelectorAll('.order-countdown').forEach(function (element) {
+                    const deadline = Number(element.dataset.deadline);
+                    if (!Number.isFinite(deadline)) {
+                        return;
+                    }
+                    const remaining = Math.floor((deadline - Date.now()) / 1000);
+                    if (remaining <= 0) {
+                        element.textContent = '支付已超时，等待系统关闭';
+                        element.classList.add('expired');
+                    } else {
+                        element.textContent = '支付剩余 ' + formatDuration(remaining);
+                        element.classList.remove('expired');
+                    }
+                });
+            }
+
+            function startCountdownTimer() {
+                if (countdownTimer !== null) {
+                    window.clearInterval(countdownTimer);
+                }
+                tickCountdowns();
+                countdownTimer = window.setInterval(tickCountdowns, 1000);
+            }
+
             async function loadOrderList() {
                 const version = ++loadVersion;
                 renderLoading('正在加载订单列表...');
                 try {
                     await loadRefunds();
-                    const data = await Shop.api('/order/list');
+                    const params = { page: currentPage, size: PAGE_SIZE };
+                    if (statusValue !== null) {
+                        params.status = statusValue;
+                    }
+                    if (userFilterValue !== null) {
+                        params.userId = userFilterValue;
+                    }
+                    const data = await Shop.api('/order/page', { params: params });
                     if (version !== loadVersion) {
                         return;
                     }
-                    if (!Array.isArray(data)) {
+                    if (!data || !Array.isArray(data.items)) {
                         throw new Error('订单列表响应格式不正确');
                     }
-                    renderOrders(data);
+                    if (Number(data.totalPages) > 0 && Number(data.page) > Number(data.totalPages)) {
+                        currentPage = Number(data.totalPages);
+                        await loadOrderList();
+                        return;
+                    }
+                    pageInfo = data;
+                    currentPage = Number(data.page) || 1;
+                    await loadRefundDeadlines(data.items);
+                    if (version !== loadVersion) {
+                        return;
+                    }
+                    renderOrders(data.items);
+                    renderPager();
                 } catch (error) {
                     if (version !== loadVersion) {
                         return;
@@ -406,6 +967,10 @@
                     if (!data || typeof data !== 'object') {
                         throw new Error('订单详情响应格式不正确');
                     }
+                    await loadRefundDeadlines([data]);
+                    if (version !== loadVersion) {
+                        return;
+                    }
                     renderOrders([data]);
                 } catch (error) {
                     if (version !== loadVersion) {
@@ -424,7 +989,7 @@
                 });
             }
 
-            async function updateStatus(order, action, button) {
+            async function updateStatus(order, action, button, extraParams) {
                 if (actionPending || !order || Shop.positiveId(order.id) === null) {
                     return;
                 }
@@ -435,7 +1000,7 @@
                 try {
                     await Shop.api('/order/' + encodeURIComponent(order.id) + '/status', {
                         method: 'PUT',
-                        params: { action: action }
+                        params: Object.assign({ action: action }, extraParams || {})
                     });
                     Shop.showMessage('订单状态已更新', 'success');
                     if (requestedOrderId !== null) {
@@ -456,8 +1021,270 @@
                 }
             }
 
+            function openFormDialog(title, fields, submitText) {
+                return new Promise(function (resolve) {
+                    const backdrop = Shop.el('div', 'form-dialog-backdrop');
+                    const dialog = Shop.el('div', 'form-dialog');
+                    dialog.setAttribute('role', 'dialog');
+                    dialog.setAttribute('aria-modal', 'true');
+                    dialog.setAttribute('aria-label', title);
+
+                    const form = document.createElement('form');
+                    form.appendChild(Shop.el('h2', 'h5 mb-3', title));
+
+                    const inputs = {};
+                    fields.forEach(function (field) {
+                        const group = Shop.el('div', 'mb-3');
+                        const id = 'dialog-' + field.name;
+                        const label = Shop.el('label', 'form-label', field.label);
+                        label.setAttribute('for', id);
+                        group.appendChild(label);
+
+                        let input;
+                        if (field.type === 'textarea') {
+                            input = document.createElement('textarea');
+                            input.rows = field.rows || 3;
+                        } else {
+                            input = document.createElement('input');
+                            input.type = field.type || 'text';
+                        }
+                        input.className = 'form-control';
+                        input.id = id;
+                        input.name = field.name;
+                        input.required = field.required !== false;
+                        if (field.value !== undefined && field.value !== null) {
+                            input.value = String(field.value);
+                        }
+                        if (field.maxlength) {
+                            input.maxLength = field.maxlength;
+                        }
+                        if (field.placeholder) {
+                            input.placeholder = field.placeholder;
+                        }
+                        if (field.pattern) {
+                            input.setAttribute('pattern', field.pattern);
+                        }
+                        group.appendChild(input);
+                        if (field.help) {
+                            group.appendChild(Shop.el('div', 'form-text', field.help));
+                        }
+                        form.appendChild(group);
+                        inputs[field.name] = input;
+                    });
+
+                    const message = Shop.el('div', 'form-dialog-message');
+                    form.appendChild(message);
+                    const actions = Shop.el('div', 'd-flex justify-content-end gap-2');
+                    const cancel = Shop.el('button', 'btn btn-outline-secondary', '取消');
+                    cancel.type = 'button';
+                    const confirm = Shop.el('button', 'btn btn-primary', submitText || '确定');
+                    confirm.type = 'submit';
+                    actions.appendChild(cancel);
+                    actions.appendChild(confirm);
+                    form.appendChild(actions);
+                    dialog.appendChild(form);
+                    backdrop.appendChild(dialog);
+                    document.body.appendChild(backdrop);
+
+                    function close(value) {
+                        backdrop.remove();
+                        resolve(value);
+                    }
+
+                    cancel.addEventListener('click', function () { close(null); });
+                    backdrop.addEventListener('click', function (event) {
+                        if (event.target === backdrop) {
+                            close(null);
+                        }
+                    });
+                    form.addEventListener('submit', function (event) {
+                        event.preventDefault();
+                        if (!form.reportValidity()) {
+                            message.textContent = '请完整填写必填项。';
+                            return;
+                        }
+                        const values = {};
+                        fields.forEach(function (field) {
+                            values[field.name] = String(inputs[field.name].value || '').trim();
+                        });
+                        close(values);
+                    });
+                    (inputs[fields[0].name] || confirm).focus();
+                });
+            }
+
+            async function editOrderAddress(order, button) {
+                const values = await openFormDialog('修改收货信息', [
+                    {
+                        name: 'recipientName', label: '收件人', value: order.recipientName,
+                        maxlength: 50, placeholder: '请输入收件人姓名'
+                    },
+                    {
+                        name: 'recipientPhone', label: '联系电话', value: order.recipientPhone,
+                        maxlength: 20, pattern: '[0-9+\\- ]{6,20}',
+                        help: '6-20 位，可包含数字、加号、连字符和空格'
+                    },
+                    {
+                        name: 'recipientAddress', label: '收货地址', value: order.recipientAddress,
+                        type: 'textarea', maxlength: 200, placeholder: '请输入详细收货地址'
+                    }
+                ], '保存');
+                if (!values) {
+                    return;
+                }
+                runRefundAction(button, '正在保存...', '收货信息已更新', function () {
+                    return Shop.api('/order/' + encodeURIComponent(order.id) + '/address', {
+                        method: 'PUT',
+                        data: values
+                    });
+                });
+            }
+
+            async function shipOrder(order, button) {
+                const values = await openFormDialog('订单发货', [
+                    {
+                        name: 'shippingCompany', label: '物流公司', value: '',
+                        maxlength: 50, placeholder: '例如：顺丰速运'
+                    },
+                    {
+                        name: 'shippingNo', label: '运单号', value: '',
+                        maxlength: 64, placeholder: '请输入物流运单号'
+                    }
+                ], '确认发货');
+                if (!values) {
+                    return;
+                }
+                if (!values.shippingCompany || !values.shippingNo) {
+                    Shop.showMessage('发货需要填写物流公司和运单号', 'warning', '#pageMessage');
+                    return;
+                }
+                updateStatus(order, 'SHIP', button, {
+                    shippingCompany: values.shippingCompany,
+                    shippingNo: values.shippingNo
+                });
+            }
+
+            async function rebuyOrder(order, button) {
+                if (actionPending) {
+                    return;
+                }
+                if (!window.confirm('确认将该订单商品重新加入购物车？')) {
+                    return;
+                }
+                actionPending = true;
+                Shop.clearMessages('#pageMessage');
+                setAllActionsDisabled(true);
+                Shop.setBusy(button, true, '正在加入...');
+                try {
+                    const count = await Shop.api('/order/' + encodeURIComponent(order.id) + '/rebuy', {
+                        method: 'POST'
+                    });
+                    Shop.showMessage('已加入购物车 ' + count + ' 件商品，可前往购物车结算', 'success', '#pageMessage');
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    actionPending = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                    setAllActionsDisabled(false);
+                }
+            }
+
+            async function deleteOrder(order, button) {
+                if (actionPending) {
+                    return;
+                }
+                if (!window.confirm('确认删除该订单？删除后将从订单列表隐藏。')) {
+                    return;
+                }
+                actionPending = true;
+                Shop.clearMessages('#pageMessage');
+                setAllActionsDisabled(true);
+                Shop.setBusy(button, true, '正在删除...');
+                try {
+                    await Shop.api('/order/' + encodeURIComponent(order.id), { method: 'DELETE' });
+                    Shop.showMessage('订单已删除', 'success', '#pageMessage');
+                    if (requestedOrderId !== null) {
+                        window.location.replace('order.html');
+                        return;
+                    }
+                    await loadOrderList();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    actionPending = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                    setAllActionsDisabled(false);
+                }
+            }
+
+            async function choosePaymentProvider() {
+                if (paymentChannels.length === 0) {
+                    // 渠道接口暂时不可用时仍允许旧客户端使用服务端默认渠道。
+                    return '';
+                }
+                if (paymentChannels.length === 1) {
+                    return paymentChannels[0].provider;
+                }
+                const panel = Shop.el('div', 'payment-channel-picker');
+                panel.appendChild(Shop.el('p', 'mb-2 fw-semibold', '请选择支付方式'));
+                const select = document.createElement('select');
+                select.className = 'form-select form-select-sm mb-3';
+                select.setAttribute('aria-label', '支付方式');
+                paymentChannels.forEach(function (channel) {
+                    const option = document.createElement('option');
+                    option.value = channel.provider;
+                    option.textContent = channel.displayName || channel.provider;
+                    option.selected = channel.defaultChannel === true;
+                    select.appendChild(option);
+                });
+                panel.appendChild(select);
+                const actions = Shop.el('div', 'd-flex justify-content-end gap-2');
+                const cancel = Shop.el('button', 'btn btn-outline-secondary btn-sm', '取消');
+                cancel.type = 'button';
+                const confirm = Shop.el('button', 'btn btn-primary btn-sm', '继续支付');
+                confirm.type = 'button';
+                actions.appendChild(cancel);
+                actions.appendChild(confirm);
+                panel.appendChild(actions);
+
+                return await new Promise(function (resolve) {
+                    const backdrop = document.createElement('div');
+                    backdrop.className = 'payment-channel-backdrop';
+                    const dialog = Shop.el('div', 'payment-channel-dialog');
+                    dialog.setAttribute('role', 'dialog');
+                    dialog.setAttribute('aria-modal', 'true');
+                    dialog.appendChild(panel);
+                    backdrop.appendChild(dialog);
+                    document.body.appendChild(backdrop);
+                    select.focus();
+                    function close(value) {
+                        backdrop.remove();
+                        resolve(value);
+                    }
+                    cancel.addEventListener('click', function () { close(null); });
+                    confirm.addEventListener('click', function () { close(select.value); });
+                    backdrop.addEventListener('click', function (event) {
+                        if (event.target === backdrop) {
+                            close(null);
+                        }
+                    });
+                });
+            }
+
             async function startPayment(order, button) {
                 if (actionPending || !order || Shop.positiveId(order.id) === null) {
+                    return;
+                }
+                const provider = await choosePaymentProvider();
+                if (provider === null) {
                     return;
                 }
                 actionPending = true;
@@ -469,7 +1296,8 @@
                         method: 'POST',
                         data: {
                             orderId: order.id,
-                            idempotencyKey: Shop.createIdempotencyKey()
+                            idempotencyKey: Shop.createIdempotencyKey(),
+                            provider: provider
                         }
                     });
                     if (!data || typeof data.payUrl !== 'string' || !data.payUrl) {
@@ -488,8 +1316,36 @@
                 }
             }
 
-            function reloadOrders() {
+            async function reloadOrders() {
                 return requestedOrderId !== null ? loadOrderDetail(requestedOrderId) : loadOrderList();
+            }
+
+            /** 列表接口不包含售后截止时间，在订单返回后、渲染前补充资格摘要；失败时不阻断订单展示。 */
+            async function loadRefundDeadlines(orders) {
+                const requestVersion = ++deadlineRequestVersion;
+                if (!currentUser || Number(currentUser.role) === 1 || !Array.isArray(orders)) {
+                    return;
+                }
+                const entries = await Promise.all(orders.map(async function (order) {
+                    try {
+                        const eligibility = await Shop.api('/refund/order/'
+                            + encodeURIComponent(order.id) + '/refundable');
+                        return [String(order.id), eligibility && eligibility.deadline];
+                    } catch (error) {
+                        // 单个资格查询失败时保留订单页，提交时由后端最终校验。
+                        return [String(order.id), null];
+                    }
+                }));
+                if (requestVersion !== deadlineRequestVersion) {
+                    return;
+                }
+                entries.forEach(function (entry) {
+                    if (entry[1]) {
+                        refundDeadlines[entry[0]] = entry[1];
+                    } else {
+                        delete refundDeadlines[entry[0]];
+                    }
+                });
             }
 
             async function runRefundAction(button, busyText, successMessage, request) {
@@ -517,6 +1373,318 @@
                     }
                     setAllActionsDisabled(false);
                 }
+            }
+
+            function openAfterSaleDialog(order, triggerButton, remainingAmount) {
+                const items = (Array.isArray(order.items) ? order.items : []).filter(function (item) {
+                    return Number(item.refundableQuantity) > 0;
+                });
+                if (items.length === 0) {
+                    Shop.showMessage('当前没有可按商品申请退款的数量；历史金额退款订单请使用“金额退款”',
+                        'warning', '#pageMessage');
+                    return;
+                }
+
+                const backdrop = document.createElement('div');
+                backdrop.className = 'form-dialog-backdrop';
+                const dialog = document.createElement('div');
+                dialog.className = 'form-dialog after-sale-dialog';
+                dialog.setAttribute('role', 'dialog');
+                dialog.setAttribute('aria-modal', 'true');
+                dialog.setAttribute('aria-label', '申请售后');
+
+                const form = document.createElement('form');
+                form.appendChild(Shop.el('h2', 'h5 mb-2', '申请退款 / 退货'));
+                form.appendChild(Shop.el('p', 'text-muted small',
+                    '选择商品和数量后自动试算；优惠按订单明细分摊，最终金额以服务端计算为准。'));
+
+                const typeGroup = Shop.el('div', 'mb-3');
+                const typeLabel = Shop.el('label', 'form-label', '售后类型');
+                typeLabel.setAttribute('for', 'afterSaleType');
+                const typeSelect = document.createElement('select');
+                typeSelect.id = 'afterSaleType';
+                typeSelect.className = 'form-select';
+                const only = document.createElement('option');
+                only.value = '1';
+                only.textContent = '仅退款';
+                typeSelect.appendChild(only);
+                if (Number(order.status) === 2 || Number(order.status) === 3) {
+                    const returned = document.createElement('option');
+                    returned.value = '2';
+                    returned.textContent = '退货退款（需填写退回物流）';
+                    typeSelect.appendChild(returned);
+                }
+                typeGroup.appendChild(typeLabel);
+                typeGroup.appendChild(typeSelect);
+                form.appendChild(typeGroup);
+
+                const rows = [];
+                const list = Shop.el('div', 'd-grid gap-2 mb-3');
+                items.forEach(function (item) {
+                    const row = Shop.el('div', 'border rounded p-2');
+                    const checkLine = Shop.el('div', 'form-check');
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.className = 'form-check-input after-sale-check';
+                    checkbox.id = 'afterSaleItem' + item.id;
+                    const label = Shop.el('label', 'form-check-label',
+                        (item.productName || '商品 #' + item.id)
+                        + '，可退 ' + item.refundableQuantity + ' 件 / '
+                        + Shop.money(item.refundableAmount));
+                    label.htmlFor = checkbox.id;
+                    checkLine.appendChild(checkbox);
+                    checkLine.appendChild(label);
+                    row.appendChild(checkLine);
+
+                    const qtyGroup = Shop.el('div', 'd-flex align-items-center gap-2 mt-2');
+                    const qtyLabel = Shop.el('label', 'form-label mb-0 small', '退款数量');
+                    const quantity = document.createElement('input');
+                    quantity.type = 'number';
+                    quantity.min = '1';
+                    quantity.max = String(item.refundableQuantity);
+                    quantity.step = '1';
+                    quantity.value = '1';
+                    quantity.disabled = true;
+                    quantity.className = 'form-control form-control-sm after-sale-qty';
+                    qtyGroup.appendChild(qtyLabel);
+                    qtyGroup.appendChild(quantity);
+                    row.appendChild(qtyGroup);
+                    list.appendChild(row);
+                    rows.push({ item: item, checkbox: checkbox, quantity: quantity });
+                    checkbox.addEventListener('change', function () {
+                        quantity.disabled = !checkbox.checked;
+                        scheduleQuote();
+                    });
+                    quantity.addEventListener('input', scheduleQuote);
+                });
+                form.appendChild(list);
+
+                const reasonGroup = Shop.el('div', 'mb-3');
+                const reasonLabel = Shop.el('label', 'form-label', '申请原因');
+                reasonLabel.htmlFor = 'afterSaleReason';
+                const reason = document.createElement('textarea');
+                reason.id = 'afterSaleReason';
+                reason.className = 'form-control';
+                reason.rows = 2;
+                reason.maxLength = 200;
+                reason.value = '不想要了';
+                reasonGroup.appendChild(reasonLabel);
+                reasonGroup.appendChild(reason);
+                form.appendChild(reasonGroup);
+
+                const evidenceGroup = Shop.el('div', 'mb-3');
+                const evidenceLabel = Shop.el('label', 'form-label', '凭证（可选）');
+                evidenceLabel.htmlFor = 'afterSaleEvidence';
+                const evidenceInput = document.createElement('input');
+                evidenceInput.type = 'file';
+                evidenceInput.id = 'afterSaleEvidence';
+                evidenceInput.className = 'form-control';
+                evidenceInput.multiple = true;
+                evidenceInput.accept = '.jpg,.jpeg,.png,.webp,.pdf';
+                const evidenceHint = Shop.el('div', 'form-text',
+                    '支持 jpg/jpeg/png/webp/pdf，最多 5 个，单个不超过 5MB');
+                evidenceGroup.appendChild(evidenceLabel);
+                evidenceGroup.appendChild(evidenceInput);
+                evidenceGroup.appendChild(evidenceHint);
+                form.appendChild(evidenceGroup);
+
+                const quoteBox = Shop.el('div', 'alert alert-light border small mb-2', '请选择要退款的商品');
+                const message = Shop.el('div', 'form-dialog-message');
+                form.appendChild(quoteBox);
+                form.appendChild(message);
+
+                const actions = Shop.el('div', 'd-flex justify-content-end gap-2');
+                const cancel = Shop.el('button', 'btn btn-outline-secondary', '取消');
+                cancel.type = 'button';
+                const submit = Shop.el('button', 'btn btn-primary', '提交申请');
+                submit.type = 'submit';
+                actions.appendChild(cancel);
+                actions.appendChild(submit);
+                form.appendChild(actions);
+                dialog.appendChild(form);
+                backdrop.appendChild(dialog);
+                document.body.appendChild(backdrop);
+
+                let quoteTimer = null;
+                let quoteSequence = 0;
+                let latestQuote = null;
+
+                function close() {
+                    if (quoteTimer) {
+                        window.clearTimeout(quoteTimer);
+                    }
+                    backdrop.remove();
+                }
+
+                function selectedItems() {
+                    const selected = [];
+                    for (const row of rows) {
+                        if (!row.checkbox.checked) {
+                            continue;
+                        }
+                        const quantityValue = Number(row.quantity.value);
+                        if (!Number.isInteger(quantityValue) || quantityValue < 1
+                                || quantityValue > Number(row.item.refundableQuantity)) {
+                            throw new Error('“' + (row.item.productName || '商品') + '”的退款数量不合法');
+                        }
+                        selected.push({ orderItemId: row.item.id, quantity: quantityValue });
+                    }
+                    return selected;
+                }
+
+                async function loadQuote() {
+                    const sequence = ++quoteSequence;
+                    let selected;
+                    try {
+                        selected = selectedItems();
+                    } catch (error) {
+                        quoteBox.textContent = error.message;
+                        latestQuote = null;
+                        return;
+                    }
+                    if (selected.length === 0) {
+                        quoteBox.textContent = '请选择要退款的商品';
+                        latestQuote = null;
+                        return;
+                    }
+                    quoteBox.textContent = '正在试算...';
+                    try {
+                        const data = await Shop.api('/refund/quote', {
+                            method: 'POST',
+                            data: {
+                                orderId: order.id,
+                                refundType: Number(typeSelect.value),
+                                items: selected
+                            }
+                        });
+                        if (sequence !== quoteSequence) {
+                            return;
+                        }
+                        latestQuote = data;
+                        const lines = (data.items || []).map(function (entry) {
+                            return '明细 #' + entry.orderItemId + ' × ' + entry.quantity
+                                + '：原价 ' + Shop.money(entry.grossAmount)
+                                + '，优惠 ' + Shop.money(entry.discountAmount)
+                                + '，退款 ' + Shop.money(entry.refundAmount);
+                        });
+                        quoteBox.textContent = lines.join('；')
+                            + '。合计退款 ' + Shop.money(data.totalAmount);
+                        Shop.clearMessages(message);
+                    } catch (error) {
+                        if (sequence !== quoteSequence) {
+                            return;
+                        }
+                        latestQuote = null;
+                        quoteBox.textContent = '试算失败';
+                        if (error.status !== 401) {
+                            Shop.reportError(error, message);
+                        }
+                    }
+                }
+
+                function scheduleQuote() {
+                    if (quoteTimer) {
+                        window.clearTimeout(quoteTimer);
+                    }
+                    quoteTimer = window.setTimeout(loadQuote, 250);
+                }
+
+                typeSelect.addEventListener('change', scheduleQuote);
+                cancel.addEventListener('click', close);
+                backdrop.addEventListener('click', function (event) {
+                    if (event.target === backdrop) {
+                        close();
+                    }
+                });
+                form.addEventListener('submit', async function (event) {
+                    event.preventDefault();
+                    let selected;
+                    try {
+                        selected = selectedItems();
+                    } catch (error) {
+                        Shop.showMessage(error.message, 'warning', message);
+                        return;
+                    }
+                    if (selected.length === 0) {
+                        Shop.showMessage('请至少选择一个商品', 'warning', message);
+                        return;
+                    }
+                    if (latestQuote && latestQuote.totalAmount > remainingAmount + 0.001) {
+                        Shop.showMessage('试算金额超过剩余可退金额，请刷新后重试', 'warning', message);
+                        return;
+                    }
+                    let evidenceFiles = [];
+                    try {
+                        evidenceFiles = Array.prototype.slice.call(evidenceInput.files || []);
+                        validateEvidenceFiles(evidenceFiles);
+                    } catch (error) {
+                        Shop.showMessage(error.message, 'warning', message);
+                        return;
+                    }
+                    Shop.clearMessages(message);
+                    Shop.setBusy(submit, true, '提交中...');
+                    try {
+                        const created = await Shop.api('/refund/apply', {
+                            method: 'POST',
+                            data: {
+                                orderId: order.id,
+                                refundType: Number(typeSelect.value),
+                                items: selected,
+                                reason: reason.value.trim()
+                            }
+                        });
+                        close();
+                        if (evidenceFiles.length > 0) {
+                            const failed = created && created.refundNo
+                                ? await uploadEvidenceFiles(created.refundNo, evidenceFiles)
+                                : evidenceFiles.map(function (file) { return file.name; });
+                            if (failed.length > 0) {
+                                Shop.showMessage('售后申请已提交，但以下凭证上传失败：'
+                                    + failed.join('、') + '，可在待审批时补传', 'warning');
+                            } else {
+                                Shop.showMessage('售后申请已提交，凭证已上传', 'success');
+                            }
+                        } else {
+                            Shop.showMessage('售后申请已提交，等待管理员审核', 'success');
+                        }
+                        await reloadOrders();
+                    } catch (error) {
+                        if (error.status !== 401) {
+                            Shop.reportError(error, message);
+                        }
+                    } finally {
+                        Shop.setBusy(submit, false);
+                    }
+                });
+            }
+
+            async function shipReturn(refund) {
+                const values = await openFormDialog('填写退回物流', [
+                    { name: 'shippingCompany', label: '物流公司', value: '', maxlength: 50 },
+                    { name: 'shippingNo', label: '运单号', value: '', maxlength: 64 }
+                ], '提交物流');
+                if (!values) {
+                    return;
+                }
+                runRefundAction(null, '正在提交...', '退货物流已提交，等待商家收货', function () {
+                    return Shop.api('/refund/' + encodeURIComponent(refund.refundNo) + '/return-ship', {
+                        method: 'POST',
+                        data: values
+                    });
+                });
+            }
+
+            function confirmReturnReceipt(refund) {
+                if (!window.confirm('确认已收到退回商品并发起退款？退款金额为 '
+                        + Shop.money(refund.amount) + '。')) {
+                    return;
+                }
+                runRefundAction(null, '', '已确认收货并发起退款', function () {
+                    return Shop.api('/refund/' + encodeURIComponent(refund.refundNo) + '/confirm-receipt', {
+                        method: 'POST',
+                        data: { remark: '商家已确认收到退货' }
+                    });
+                });
             }
 
             function applyRefund(order, button, remaining) {

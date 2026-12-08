@@ -15,12 +15,37 @@
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
             <div>
                 <h1 class="h3 mb-1">商品列表</h1>
-                <p class="text-muted mb-0">选择心仪商品，加入购物车后统一结算。</p>
+                <p class="text-muted mb-0">按分类浏览或搜索商品，加入购物车后统一结算。</p>
             </div>
             <a class="btn btn-outline-primary btn-sm" href="cart.html">查看购物车</a>
         </div>
+
+        <form class="row g-2 align-items-end mb-3" id="filterForm">
+            <div class="col-sm-6 col-lg-4">
+                <label class="form-label" for="keywordInput">搜索商品</label>
+                <input type="search" class="form-control" id="keywordInput" maxlength="100"
+                       placeholder="输入商品名称或描述">
+            </div>
+            <div class="col-sm-4 col-lg-3">
+                <label class="form-label" for="categorySelect">商品分类</label>
+                <select class="form-select" id="categorySelect">
+                    <option value="">全部分类</option>
+                </select>
+            </div>
+            <div class="col-sm-2 col-lg-2 d-grid">
+                <button type="submit" class="btn btn-primary" id="searchBtn">搜索</button>
+            </div>
+            <div class="col-sm-2 col-lg-2 d-grid">
+                <button type="button" class="btn btn-outline-secondary" id="resetBtn">重置</button>
+            </div>
+        </form>
+
         <div id="pageMessage"></div>
+        <p class="text-muted small" id="productSummary"></p>
         <div class="row g-4" id="productList"></div>
+        <nav class="mt-4" aria-label="商品分页">
+            <ul class="pagination justify-content-center" id="productPager"></ul>
+        </nav>
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
@@ -29,7 +54,18 @@
         (function () {
             'use strict';
 
+            const PAGE_SIZE = 9;
             const productList = document.getElementById('productList');
+            const pager = document.getElementById('productPager');
+            const summary = document.getElementById('productSummary');
+            const filterForm = document.getElementById('filterForm');
+            const keywordInput = document.getElementById('keywordInput');
+            const categorySelect = document.getElementById('categorySelect');
+            const resetBtn = document.getElementById('resetBtn');
+            const searchBtn = document.getElementById('searchBtn');
+
+            const state = { page: 1, keyword: '', categoryId: '' };
+            let loading = false;
 
             Shop.initNav('index').catch(function (error) {
                 if (error.status !== 401) {
@@ -47,47 +83,75 @@
             function renderEmpty(message) {
                 Shop.clear(productList);
                 const column = Shop.el('div', 'col-12');
-                const state = Shop.el('div', 'empty-state');
-                state.appendChild(Shop.el('p', 'mb-2', message || '暂无商品'));
+                const empty = Shop.el('div', 'empty-state');
+                empty.appendChild(Shop.el('p', 'mb-2', message || '暂无商品'));
                 const retry = Shop.el('button', 'btn btn-outline-primary btn-sm', '重新加载');
                 retry.type = 'button';
-                retry.addEventListener('click', loadProducts);
-                state.appendChild(retry);
-                column.appendChild(state);
+                retry.addEventListener('click', function () {
+                    loadProducts();
+                });
+                empty.appendChild(retry);
+                column.appendChild(empty);
                 productList.appendChild(column);
             }
 
             function createProductCard(product) {
                 const column = Shop.el('div', 'col-md-6 col-lg-4');
                 const card = Shop.el('article', 'card product-card');
-                card.appendChild(Shop.createImageFrame(product.image, product.name, 'product-media'));
+                const productId = Shop.positiveId(product.id);
+                const detailUrl = productId === null
+                    ? 'index.html' : 'product-detail.html?id=' + encodeURIComponent(productId);
+
+                const mediaLink = document.createElement('a');
+                mediaLink.href = detailUrl;
+                mediaLink.className = 'product-media-link';
+                mediaLink.setAttribute('aria-label', '查看 ' + (product.name || '商品') + ' 详情');
+                mediaLink.appendChild(Shop.createImageFrame(product.image, product.name, 'product-media'));
+                card.appendChild(mediaLink);
 
                 const body = Shop.el('div', 'card-body');
-                body.appendChild(Shop.el('h5', 'card-title', product.name || '未命名商品'));
-                body.appendChild(Shop.el('p', 'card-text text-muted product-description', product.description || '暂无商品描述'));
+                const titleLink = Shop.el('a', 'card-title-link', product.name || '未命名商品');
+                titleLink.href = detailUrl;
+                const title = Shop.el('h5', 'card-title');
+                title.appendChild(titleLink);
+                body.appendChild(title);
+                body.appendChild(Shop.el('p', 'card-text text-muted product-description',
+                    product.description || '暂无商品描述'));
 
+                const hasSku = product.hasSku === true;
                 const stock = Number(product.stock);
-                const offShelf = Number(product.status) === 0;
-                const outOfStock = product.stock !== null && product.stock !== undefined
+                const outOfStock = !hasSku && product.stock !== null && product.stock !== undefined
                     && Number.isFinite(stock) && stock <= 0;
-
-                const stockText = offShelf ? '已下架' : (outOfStock ? '暂时缺货' : '库存充足');
+                let stockText = '库存充足';
+                if (hasSku) {
+                    stockText = '多规格可选';
+                } else if (outOfStock) {
+                    stockText = '暂时缺货';
+                }
                 body.appendChild(Shop.el('p', 'small text-muted mb-2', stockText));
 
                 const footer = Shop.el('div', 'mt-auto');
                 footer.appendChild(Shop.el('p', 'text-danger fw-bold fs-5 mb-2', Shop.money(product.price)));
 
-                const button = Shop.el('button', 'btn btn-primary w-100', '加入购物车');
+                const button = Shop.el('button', 'btn btn-primary w-100', hasSku ? '选择规格' : '加入购物车');
                 button.type = 'button';
-                button.disabled = offShelf || outOfStock;
-                if (button.disabled) {
-                    button.textContent = offShelf ? '商品已下架' : '暂时缺货';
+                button.disabled = outOfStock;
+                if (outOfStock) {
+                    button.textContent = '暂时缺货';
+                } else if (hasSku) {
+                    button.addEventListener('click', function () {
+                        window.location.href = detailUrl;
+                    });
                 } else {
                     button.addEventListener('click', function () {
                         addToCart(product, button);
                     });
                 }
                 footer.appendChild(button);
+
+                const detailLink = Shop.el('a', 'btn btn-outline-secondary btn-sm w-100 mt-2', '查看详情');
+                detailLink.href = detailUrl;
+                footer.appendChild(detailLink);
                 body.appendChild(footer);
                 card.appendChild(body);
                 column.appendChild(card);
@@ -108,10 +172,7 @@
                     }
                     await Shop.api('/cart/add', {
                         method: 'POST',
-                        params: {
-                            productId: product.id,
-                            quantity: 1
-                        }
+                        params: { productId: product.id, quantity: 1 }
                     });
                     Shop.showMessage('已加入购物车', 'success');
                 } catch (error) {
@@ -123,32 +184,124 @@
                 }
             }
 
+            function renderPager(page, totalPages) {
+                Shop.clear(pager);
+                if (totalPages <= 1) {
+                    return;
+                }
+
+                function pageItem(label, targetPage, disabled, active) {
+                    const li = Shop.el('li', 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : ''));
+                    const button = Shop.el('button', 'page-link', label);
+                    button.type = 'button';
+                    button.disabled = disabled;
+                    if (active) {
+                        button.setAttribute('aria-current', 'page');
+                    }
+                    button.addEventListener('click', function () {
+                        if (!disabled && targetPage !== state.page) {
+                            state.page = targetPage;
+                            loadProducts();
+                        }
+                    });
+                    li.appendChild(button);
+                    return li;
+                }
+
+                pager.appendChild(pageItem('上一页', page - 1, page <= 1, false));
+                const start = Math.max(1, page - 2);
+                const end = Math.min(totalPages, start + 4);
+                for (let index = start; index <= end; index++) {
+                    pager.appendChild(pageItem(String(index), index, false, index === page));
+                }
+                pager.appendChild(pageItem('下一页', page + 1, page >= totalPages, false));
+            }
+
             async function loadProducts() {
+                if (loading) {
+                    return;
+                }
+                loading = true;
+                searchBtn.disabled = true;
                 renderLoading();
+                Shop.clear(pager);
                 try {
-                    const data = await Shop.api('/product/list');
-                    if (!Array.isArray(data)) {
+                    const params = { page: state.page, size: PAGE_SIZE };
+                    if (state.keyword) {
+                        params.keyword = state.keyword;
+                    }
+                    if (state.categoryId) {
+                        params.categoryId = state.categoryId;
+                    }
+                    const data = await Shop.api('/product/page', { params: params });
+                    if (!data || !Array.isArray(data.items)) {
                         throw new Error('商品列表响应格式不正确');
                     }
                     Shop.clear(productList);
-                    if (data.length === 0) {
-                        renderEmpty('暂无在售商品');
+                    summary.textContent = '共 ' + (Number(data.total) || 0) + ' 件商品'
+                        + (data.totalPages > 1 ? '，第 ' + data.page + ' / ' + data.totalPages + ' 页' : '');
+                    if (data.items.length === 0) {
+                        renderEmpty(state.keyword || state.categoryId
+                            ? '没有符合条件的商品，试试其他关键词或分类'
+                            : '暂无在售商品');
                         return;
                     }
                     const fragment = document.createDocumentFragment();
-                    data.forEach(function (product) {
+                    data.items.forEach(function (product) {
                         fragment.appendChild(createProductCard(product));
                     });
                     productList.appendChild(fragment);
+                    renderPager(Number(data.page) || 1, Number(data.totalPages) || 0);
                 } catch (error) {
                     if (error.status === 401) {
                         return;
                     }
                     Shop.reportError(error, '#pageMessage');
+                    summary.textContent = '';
                     renderEmpty('商品加载失败，请稍后重试');
+                } finally {
+                    loading = false;
+                    searchBtn.disabled = false;
                 }
             }
 
+            async function loadCategories() {
+                try {
+                    const data = await Shop.api('/category/list');
+                    if (!Array.isArray(data)) {
+                        return;
+                    }
+                    data.forEach(function (category) {
+                        const option = document.createElement('option');
+                        option.value = String(category.id);
+                        option.textContent = category.name;
+                        categorySelect.appendChild(option);
+                    });
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            filterForm.addEventListener('submit', function (event) {
+                event.preventDefault();
+                state.keyword = keywordInput.value.trim();
+                state.categoryId = categorySelect.value;
+                state.page = 1;
+                loadProducts();
+            });
+
+            resetBtn.addEventListener('click', function () {
+                keywordInput.value = '';
+                categorySelect.value = '';
+                state.keyword = '';
+                state.categoryId = '';
+                state.page = 1;
+                loadProducts();
+            });
+
+            loadCategories();
             loadProducts();
         })();
     </script>

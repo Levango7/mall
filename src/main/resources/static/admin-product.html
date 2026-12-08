@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>商品管理 - 电商系统</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">商品管理</h1>
+                <p class="text-muted mb-0">维护商品资料与 SKU；已配置 SKU 的商品请直接维护 SKU 价格和库存。</p>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="index.html">查看商品列表</a>
+        </div>
+        <div id="pageMessage"></div>
+
+        <div class="row g-4">
+            <div class="col-xl-4">
+                <section class="checkout-card p-3 p-md-4" aria-labelledby="productFormTitle">
+                    <h2 class="h5 mb-3" id="productFormTitle">新增商品</h2>
+                    <form id="productForm">
+                        <input type="hidden" id="productId">
+                        <div class="mb-3">
+                            <label for="productName" class="form-label">商品名称</label>
+                            <input type="text" class="form-control" id="productName" maxlength="100" required>
+                        </div>
+                        <div class="mb-3">
+                            <label for="productCategory" class="form-label">商品分类</label>
+                            <select class="form-select" id="productCategory" required>
+                                <option value="">请选择分类</option>
+                            </select>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-sm-6 mb-3">
+                                <label for="productPrice" class="form-label">价格（元）</label>
+                                <input type="number" class="form-control" id="productPrice"
+                                       min="0" step="0.01" required>
+                            </div>
+                            <div class="col-sm-6 mb-3">
+                                <label for="productStock" class="form-label">库存</label>
+                                <input type="number" class="form-control" id="productStock"
+                                       min="0" step="1" required>
+                            </div>
+                        </div>
+                        <p class="text-muted small" id="skuFieldHint" hidden>
+                            该商品已启用 SKU，价格与库存请在 SKU 配置中维护。
+                        </p>
+                        <div class="mb-3">
+                            <label for="productImage" class="form-label">图片地址（可空）</label>
+                            <input type="url" class="form-control" id="productImage" maxlength="500"
+                                   placeholder="https://...">
+                        </div>
+                        <div class="mb-3">
+                            <label for="productDescription" class="form-label">商品描述</label>
+                            <textarea class="form-control" id="productDescription" rows="3"
+                                      maxlength="500" required></textarea>
+                        </div>
+                        <div class="mb-3">
+                            <label for="productStatus" class="form-label">状态</label>
+                            <select class="form-select" id="productStatus">
+                                <option value="1">上架</option>
+                                <option value="0">下架</option>
+                            </select>
+                        </div>
+                        <div id="formMessage"></div>
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary flex-grow-1" id="saveProductBtn">
+                                保存商品
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" id="cancelEditBtn" hidden>
+                                取消编辑
+                            </button>
+                        </div>
+                    </form>
+                </section>
+            </div>
+
+            <div class="col-xl-8">
+                <section class="checkout-card p-3 p-md-4" aria-labelledby="productListTitle">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <h2 class="h5 mb-0" id="productListTitle">商品列表</h2>
+                    </div>
+                    <form class="row g-2 align-items-end mb-3" id="filterForm">
+                        <div class="col-sm-5">
+                            <label class="form-label" for="keywordInput">搜索</label>
+                            <input type="search" class="form-control form-control-sm" id="keywordInput"
+                                   maxlength="100" placeholder="名称或描述">
+                        </div>
+                        <div class="col-sm-3">
+                            <label class="form-label" for="categoryFilter">分类</label>
+                            <select class="form-select form-select-sm" id="categoryFilter">
+                                <option value="">全部分类</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-2">
+                            <label class="form-label" for="statusFilter">状态</label>
+                            <select class="form-select form-select-sm" id="statusFilter">
+                                <option value="">全部</option>
+                                <option value="1">上架</option>
+                                <option value="0">下架</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-2 d-grid">
+                            <button type="submit" class="btn btn-primary btn-sm" id="searchBtn">查询</button>
+                        </div>
+                    </form>
+                    <div id="listMessage"></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle" id="productTable" hidden>
+                            <thead>
+                                <tr>
+                                    <th scope="col">商品</th>
+                                    <th scope="col">分类</th>
+                                    <th scope="col">价格 / 库存</th>
+                                    <th scope="col">状态</th>
+                                    <th scope="col" class="text-end">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="productTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div id="productEmpty" class="empty-state">暂无商品</div>
+                    <nav class="mt-3" aria-label="商品分页">
+                        <ul class="pagination pagination-sm justify-content-center mb-0" id="productPager"></ul>
+                    </nav>
+                </section>
+            </div>
+        </div>
+    </main>
+
+    <div class="modal fade" id="skuModal" tabindex="-1" aria-labelledby="skuModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="skuModalTitle">SKU 配置</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="skuMessage"></div>
+
+                    <section id="existingSkuSection" hidden>
+                        <p class="text-muted small">修改价格、库存或状态后点击保存；已下架 SKU 不会影响历史订单。</p>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">规格</th>
+                                        <th scope="col">价格</th>
+                                        <th scope="col">库存</th>
+                                        <th scope="col">状态</th>
+                                        <th scope="col" class="text-end">操作</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="existingSkuBody"></tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <section id="skuConfigSection" hidden>
+                        <p class="text-muted small">
+                            为单规格商品配置规格并生成 SKU。提交后商品将转为多规格，不能重复配置。
+                        </p>
+                        <div id="specRows"></div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm mb-3" id="addSpecBtn">
+                            添加规格项
+                        </button>
+                        <div class="mb-3">
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="generateSkuBtn">
+                                生成 SKU 组合
+                            </button>
+                        </div>
+                        <div id="skuPreview" hidden>
+                            <div class="table-responsive">
+                                <table class="table table-sm align-middle">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">规格组合</th>
+                                            <th scope="col">SKU 编码（可空）</th>
+                                            <th scope="col">价格</th>
+                                            <th scope="col">库存</th>
+                                            <th scope="col">状态</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="skuPreviewBody"></tbody>
+                                </table>
+                            </div>
+                            <button type="button" class="btn btn-primary" id="saveSkuConfigBtn">
+                                保存 SKU 配置
+                            </button>
+                        </div>
+                    </section>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const PAGE_SIZE = 10;
+            const MAX_SPECS = 3;
+            const MAX_SKUS = 200;
+
+            const form = document.getElementById('productForm');
+            const formTitle = document.getElementById('productFormTitle');
+            const productIdInput = document.getElementById('productId');
+            const nameInput = document.getElementById('productName');
+            const categoryInput = document.getElementById('productCategory');
+            const priceInput = document.getElementById('productPrice');
+            const stockInput = document.getElementById('productStock');
+            const imageInput = document.getElementById('productImage');
+            const descriptionInput = document.getElementById('productDescription');
+            const statusInput = document.getElementById('productStatus');
+            const skuFieldHint = document.getElementById('skuFieldHint');
+            const saveProductBtn = document.getElementById('saveProductBtn');
+            const cancelEditBtn = document.getElementById('cancelEditBtn');
+
+            const filterForm = document.getElementById('filterForm');
+            const keywordInput = document.getElementById('keywordInput');
+            const categoryFilter = document.getElementById('categoryFilter');
+            const statusFilter = document.getElementById('statusFilter');
+            const searchBtn = document.getElementById('searchBtn');
+
+            const table = document.getElementById('productTable');
+            const tableBody = document.getElementById('productTableBody');
+            const emptyState = document.getElementById('productEmpty');
+            const pager = document.getElementById('productPager');
+
+            const skuModalElement = document.getElementById('skuModal');
+            const skuModal = new bootstrap.Modal(skuModalElement);
+            const skuModalTitle = document.getElementById('skuModalTitle');
+            const existingSkuSection = document.getElementById('existingSkuSection');
+            const existingSkuBody = document.getElementById('existingSkuBody');
+            const skuConfigSection = document.getElementById('skuConfigSection');
+            const specRows = document.getElementById('specRows');
+            const addSpecBtn = document.getElementById('addSpecBtn');
+            const generateSkuBtn = document.getElementById('generateSkuBtn');
+            const skuPreview = document.getElementById('skuPreview');
+            const skuPreviewBody = document.getElementById('skuPreviewBody');
+            const saveSkuConfigBtn = document.getElementById('saveSkuConfigBtn');
+
+            const state = { page: 1, keyword: '', categoryId: '', status: '' };
+            let categories = [];
+            let categoryNames = {};
+            let currentUser = null;
+            let submitting = false;
+            let loading = false;
+            let editingProduct = null;
+            let skuProduct = null;
+            let generatedCombos = [];
+
+            function statusLabel(status) {
+                return Number(status) === 1 ? '上架' : '下架';
+            }
+
+            function categoryName(categoryId) {
+                return categoryNames[String(categoryId)] || ('分类 #' + categoryId);
+            }
+
+            function fillCategorySelect(select, includeAll) {
+                Shop.clear(select);
+                if (includeAll) {
+                    const all = document.createElement('option');
+                    all.value = '';
+                    all.textContent = '全部分类';
+                    select.appendChild(all);
+                } else {
+                    const placeholder = document.createElement('option');
+                    placeholder.value = '';
+                    placeholder.textContent = '请选择分类';
+                    select.appendChild(placeholder);
+                }
+                categories.forEach(function (category) {
+                    const option = document.createElement('option');
+                    option.value = String(category.id);
+                    option.textContent = category.name
+                        + (Number(category.status) === 0 ? '（停用）' : '');
+                    select.appendChild(option);
+                });
+            }
+
+            async function loadCategories() {
+                try {
+                    const data = await Shop.api('/category/admin/list');
+                    categories = Array.isArray(data) ? data : [];
+                    categoryNames = {};
+                    categories.forEach(function (category) {
+                        categoryNames[String(category.id)] = category.name;
+                    });
+                    fillCategorySelect(categoryFilter, true);
+                    fillCategorySelect(categoryInput, false);
+                    if (state.categoryId) {
+                        categoryFilter.value = state.categoryId;
+                    }
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            function resetForm() {
+                form.reset();
+                productIdInput.value = '';
+                editingProduct = null;
+                formTitle.textContent = '新增商品';
+                saveProductBtn.textContent = '保存商品';
+                cancelEditBtn.hidden = true;
+                priceInput.disabled = false;
+                stockInput.disabled = false;
+                skuFieldHint.hidden = true;
+                Shop.clearMessages('#formMessage');
+            }
+
+            function startEdit(product) {
+                editingProduct = product;
+                productIdInput.value = String(product.id);
+                nameInput.value = product.name || '';
+                categoryInput.value = product.categoryId === null || product.categoryId === undefined
+                    ? '' : String(product.categoryId);
+                priceInput.value = product.price === null || product.price === undefined
+                    ? '' : Number(product.price);
+                stockInput.value = product.stock === null || product.stock === undefined
+                    ? '' : Number(product.stock);
+                imageInput.value = product.image || '';
+                descriptionInput.value = product.description || '';
+                statusInput.value = String(Number(product.status) === 0 ? 0 : 1);
+                const hasSku = product.hasSku === true;
+                priceInput.disabled = hasSku;
+                stockInput.disabled = hasSku;
+                skuFieldHint.hidden = !hasSku;
+                formTitle.textContent = '编辑商品';
+                saveProductBtn.textContent = '保存修改';
+                cancelEditBtn.hidden = false;
+                Shop.clearMessages('#formMessage');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+
+            function actionButton(label, className, handler) {
+                const button = Shop.el('button', 'btn btn-sm ' + className, label);
+                button.type = 'button';
+                button.addEventListener('click', handler);
+                return button;
+            }
+
+            function renderProducts(data) {
+                Shop.clear(tableBody);
+                pager.textContent = '';
+                if (!data.items || data.items.length === 0) {
+                    table.hidden = true;
+                    emptyState.hidden = false;
+                    return;
+                }
+                table.hidden = false;
+                emptyState.hidden = true;
+                data.items.forEach(function (product) {
+                    const row = document.createElement('tr');
+
+                    const nameCell = document.createElement('td');
+                    nameCell.appendChild(Shop.el('div', 'fw-semibold', product.name || '未命名商品'));
+                    if (product.hasSku === true) {
+                        nameCell.appendChild(Shop.el('span', 'badge text-bg-info', '多规格'));
+                    }
+                    row.appendChild(nameCell);
+
+                    const categoryCell = Shop.el('td', 'small', categoryName(product.categoryId));
+                    row.appendChild(categoryCell);
+
+                    const priceCell = document.createElement('td');
+                    priceCell.appendChild(Shop.el('div', 'small fw-semibold', Shop.money(product.price)));
+                    priceCell.appendChild(Shop.el('div', 'text-muted small',
+                        (product.hasSku === true ? '汇总库存 ' : '库存 ') + Number(product.stock || 0)));
+                    row.appendChild(priceCell);
+
+                    const statusCell = document.createElement('td');
+                    statusCell.appendChild(Shop.el('span',
+                        Number(product.status) === 1 ? 'badge text-bg-success' : 'badge text-bg-secondary',
+                        statusLabel(product.status)));
+                    row.appendChild(statusCell);
+
+                    const actionCell = Shop.el('td', 'text-end');
+                    const actions = Shop.el('div', 'd-flex justify-content-end gap-1');
+                    actions.appendChild(actionButton('编辑', 'btn-outline-secondary', function () {
+                        startEdit(product);
+                    }));
+                    actions.appendChild(actionButton('SKU', 'btn-outline-primary', function () {
+                        openSkuModal(product);
+                    }));
+                    actions.appendChild(actionButton(product.hasSku === true ? '下架' : '删除',
+                        'btn-outline-danger', function () {
+                            removeProduct(product);
+                        }));
+                    actionCell.appendChild(actions);
+                    row.appendChild(actionCell);
+
+                    tableBody.appendChild(row);
+                });
+                renderPager(Number(data.page) || 1, Number(data.totalPages) || 0);
+            }
+
+            function renderPager(page, totalPages) {
+                Shop.clear(pager);
+                if (totalPages <= 1) {
+                    return;
+                }
+                function pageItem(label, targetPage, disabled, active) {
+                    const li = Shop.el('li', 'page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : ''));
+                    const button = Shop.el('button', 'page-link', label);
+                    button.type = 'button';
+                    button.disabled = disabled;
+                    button.addEventListener('click', function () {
+                        if (!disabled && targetPage !== state.page) {
+                            state.page = targetPage;
+                            loadProducts();
+                        }
+                    });
+                    li.appendChild(button);
+                    return li;
+                }
+                pager.appendChild(pageItem('上一页', page - 1, page <= 1, false));
+                const start = Math.max(1, page - 2);
+                const end = Math.min(totalPages, start + 4);
+                for (let index = start; index <= end; index++) {
+                    pager.appendChild(pageItem(String(index), index, false, index === page));
+                }
+                pager.appendChild(pageItem('下一页', page + 1, page >= totalPages, false));
+            }
+
+            async function loadProducts() {
+                if (loading) {
+                    return;
+                }
+                loading = true;
+                searchBtn.disabled = true;
+                Shop.clearMessages('#listMessage');
+                try {
+                    const params = { page: state.page, size: PAGE_SIZE };
+                    if (state.keyword) {
+                        params.keyword = state.keyword;
+                    }
+                    if (state.categoryId) {
+                        params.categoryId = state.categoryId;
+                    }
+                    if (state.status !== '') {
+                        params.status = state.status;
+                    }
+                    const data = await Shop.api('/product/admin/page', { params: params });
+                    renderProducts(data || { items: [] });
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#listMessage');
+                    }
+                    renderProducts({ items: [] });
+                } finally {
+                    loading = false;
+                    searchBtn.disabled = false;
+                }
+            }
+
+            async function saveProduct(event) {
+                event.preventDefault();
+                if (submitting || !currentUser || !form.reportValidity()) {
+                    return;
+                }
+                submitting = true;
+                Shop.clearMessages('#formMessage');
+                Shop.setBusy(saveProductBtn, true, '保存中...');
+                try {
+                    const payload = {
+                        name: nameInput.value.trim(),
+                        categoryId: Number(categoryInput.value),
+                        price: Number(priceInput.value),
+                        stock: Number(stockInput.value),
+                        image: imageInput.value.trim(),
+                        description: descriptionInput.value.trim(),
+                        status: Number(statusInput.value)
+                    };
+                    let successMessage;
+                    if (productIdInput.value) {
+                        payload.id = Number(productIdInput.value);
+                        await Shop.api('/product/update', { method: 'PUT', data: payload });
+                        successMessage = '商品已更新';
+                    } else {
+                        await Shop.api('/product/add', { method: 'POST', data: payload });
+                        successMessage = '商品已创建，可继续为其配置 SKU';
+                    }
+                    resetForm();
+                    Shop.showMessage(successMessage, 'success', '#formMessage');
+                    await loadProducts();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#formMessage');
+                    }
+                } finally {
+                    submitting = false;
+                    Shop.setBusy(saveProductBtn, false);
+                }
+            }
+
+            async function removeProduct(product) {
+                const hasSku = product.hasSku === true;
+                const message = hasSku
+                    ? '该商品已配置 SKU，删除将转为下架。确定继续吗？'
+                    : '确定删除商品“' + (product.name || '') + '”吗？';
+                if (!window.confirm(message)) {
+                    return;
+                }
+                Shop.clearMessages('#listMessage');
+                try {
+                    await Shop.api('/product/delete/' + encodeURIComponent(product.id), { method: 'DELETE' });
+                    if (editingProduct && String(editingProduct.id) === String(product.id)) {
+                        resetForm();
+                    }
+                    Shop.showMessage(hasSku ? '商品已下架' : '商品已删除', 'success', '#listMessage');
+                    await loadProducts();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#listMessage');
+                    }
+                }
+            }
+
+            function openSkuModal(product) {
+                skuProduct = product;
+                skuModalTitle.textContent = (product.name || '商品') + ' - SKU 配置';
+                Shop.clearMessages('#skuMessage');
+                existingSkuSection.hidden = true;
+                skuConfigSection.hidden = true;
+                Shop.clear(existingSkuBody);
+                Shop.clear(skuPreviewBody);
+                skuPreview.hidden = true;
+                generatedCombos = [];
+                skuModal.show();
+                loadSkuData();
+            }
+
+            async function loadSkuData() {
+                if (!skuProduct) {
+                    return;
+                }
+                try {
+                    const data = await Shop.api('/product/' + encodeURIComponent(skuProduct.id) + '/skus');
+                    if (data && data.hasSku === true) {
+                        existingSkuSection.hidden = false;
+                        skuConfigSection.hidden = true;
+                        renderExistingSkus(data.skus || []);
+                    } else {
+                        existingSkuSection.hidden = true;
+                        skuConfigSection.hidden = false;
+                        resetSpecRows();
+                    }
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#skuMessage');
+                    }
+                }
+            }
+
+            function renderExistingSkus(skus) {
+                Shop.clear(existingSkuBody);
+                if (skus.length === 0) {
+                    existingSkuBody.appendChild(Shop.el('tr', '', '暂无 SKU'));
+                    return;
+                }
+                skus.forEach(function (sku) {
+                    const row = document.createElement('tr');
+
+                    const specCell = document.createElement('td');
+                    specCell.appendChild(Shop.el('div', 'fw-semibold', sku.specText || '默认规格'));
+                    specCell.appendChild(Shop.el('div', 'text-muted small', sku.skuCode || ''));
+                    row.appendChild(specCell);
+
+                    const priceCell = document.createElement('td');
+                    const price = document.createElement('input');
+                    price.type = 'number';
+                    price.className = 'form-control form-control-sm';
+                    price.min = '0';
+                    price.step = '0.01';
+                    price.value = Number(sku.price);
+                    priceCell.appendChild(price);
+                    row.appendChild(priceCell);
+
+                    const stockCell = document.createElement('td');
+                    const stock = document.createElement('input');
+                    stock.type = 'number';
+                    stock.className = 'form-control form-control-sm';
+                    stock.min = '0';
+                    stock.step = '1';
+                    stock.value = Number(sku.stock || 0);
+                    stockCell.appendChild(stock);
+                    row.appendChild(stockCell);
+
+                    const statusCell = document.createElement('td');
+                    const status = document.createElement('select');
+                    status.className = 'form-select form-select-sm';
+                    const on = document.createElement('option');
+                    on.value = '1';
+                    on.textContent = '在售';
+                    const off = document.createElement('option');
+                    off.value = '0';
+                    off.textContent = '下架';
+                    status.appendChild(on);
+                    status.appendChild(off);
+                    status.value = String(Number(sku.status) === 1 ? 1 : 0);
+                    statusCell.appendChild(status);
+                    row.appendChild(statusCell);
+
+                    const actionCell = Shop.el('td', 'text-end');
+                    const save = Shop.el('button', 'btn btn-sm btn-outline-primary', '保存');
+                    save.type = 'button';
+                    save.addEventListener('click', function () {
+                        saveSku(sku, price, stock, status, save);
+                    });
+                    actionCell.appendChild(save);
+                    row.appendChild(actionCell);
+
+                    existingSkuBody.appendChild(row);
+                });
+            }
+
+            async function saveSku(sku, priceInputEl, stockInputEl, statusSelect, button) {
+                if (!skuProduct) {
+                    return;
+                }
+                const priceValue = Number(priceInputEl.value);
+                const stockValue = Number(stockInputEl.value);
+                if (!Number.isFinite(priceValue) || priceValue < 0
+                        || !Number.isInteger(stockValue) || stockValue < 0) {
+                    Shop.showMessage('请填写合法的价格与非负整数库存', 'warning', '#skuMessage');
+                    return;
+                }
+                Shop.clearMessages('#skuMessage');
+                Shop.setBusy(button, true, '保存中...');
+                try {
+                    await Shop.api('/product/' + encodeURIComponent(skuProduct.id)
+                        + '/skus/' + encodeURIComponent(sku.id), {
+                        method: 'PUT',
+                        data: {
+                            price: priceValue,
+                            stock: stockValue,
+                            status: Number(statusSelect.value)
+                        }
+                    });
+                    Shop.showMessage('SKU 已更新', 'success', '#skuMessage');
+                    await loadProducts();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#skuMessage');
+                    }
+                } finally {
+                    Shop.setBusy(button, false);
+                }
+            }
+
+            function addSpecRow(name, values) {
+                const row = Shop.el('div', 'row g-2 align-items-end mb-2 spec-row');
+                const nameCol = Shop.el('div', 'col-sm-4');
+                const nameLabel = Shop.el('label', 'form-label small mb-1', '规格名');
+                const nameField = document.createElement('input');
+                nameField.type = 'text';
+                nameField.className = 'form-control form-control-sm spec-name';
+                nameField.maxLength = 50;
+                nameField.placeholder = '如：颜色';
+                nameField.value = name || '';
+                nameCol.appendChild(nameLabel);
+                nameCol.appendChild(nameField);
+
+                const valueCol = Shop.el('div', 'col-sm-6');
+                const valueLabel = Shop.el('label', 'form-label small mb-1', '规格值（逗号分隔）');
+                const valueField = document.createElement('input');
+                valueField.type = 'text';
+                valueField.className = 'form-control form-control-sm spec-values';
+                valueField.placeholder = '如：黑色,白色';
+                valueField.value = values || '';
+                valueCol.appendChild(valueLabel);
+                valueCol.appendChild(valueField);
+
+                const actionCol = Shop.el('div', 'col-sm-2 d-grid');
+                const remove = Shop.el('button', 'btn btn-outline-danger btn-sm', '移除');
+                remove.type = 'button';
+                remove.addEventListener('click', function () {
+                    row.remove();
+                    skuPreview.hidden = true;
+                    generatedCombos = [];
+                });
+                actionCol.appendChild(remove);
+
+                row.appendChild(nameCol);
+                row.appendChild(valueCol);
+                row.appendChild(actionCol);
+                specRows.appendChild(row);
+            }
+
+            function resetSpecRows() {
+                Shop.clear(specRows);
+                addSpecRow('', '');
+                Shop.clear(skuPreviewBody);
+                skuPreview.hidden = true;
+                generatedCombos = [];
+            }
+
+            function readSpecs() {
+                const rows = specRows.querySelectorAll('.spec-row');
+                const specs = [];
+                const names = new Set();
+                for (const row of rows) {
+                    const name = row.querySelector('.spec-name').value.trim();
+                    const rawValues = row.querySelector('.spec-values').value.trim();
+                    if (!name && !rawValues) {
+                        continue;
+                    }
+                    if (!name || !rawValues) {
+                        throw new Error('每个规格项都需要填写规格名和规格值');
+                    }
+                    if (names.has(name)) {
+                        throw new Error('规格名不能重复：' + name);
+                    }
+                    names.add(name);
+                    const values = [];
+                    const seen = new Set();
+                    rawValues.split(/[,，]/).forEach(function (part) {
+                        const value = part.trim();
+                        if (!value) {
+                            return;
+                        }
+                        if (seen.has(value)) {
+                            throw new Error('规格“' + name + '”的规格值重复：' + value);
+                        }
+                        seen.add(value);
+                        values.push(value);
+                    });
+                    if (values.length === 0) {
+                        throw new Error('规格“' + name + '”至少需要一个规格值');
+                    }
+                    specs.push({ name: name, values: values });
+                }
+                if (specs.length === 0) {
+                    throw new Error('请至少配置一个规格项');
+                }
+                if (specs.length > MAX_SPECS) {
+                    throw new Error('最多支持 ' + MAX_SPECS + ' 个规格项');
+                }
+                return specs;
+            }
+
+            function generateCombinations() {
+                Shop.clearMessages('#skuMessage');
+                let specs;
+                try {
+                    specs = readSpecs();
+                } catch (error) {
+                    Shop.showMessage(error.message, 'warning', '#skuMessage');
+                    return;
+                }
+
+                let combos = [{ selections: [], texts: [] }];
+                specs.forEach(function (spec) {
+                    const next = [];
+                    combos.forEach(function (combo) {
+                        spec.values.forEach(function (value) {
+                            next.push({
+                                selections: combo.selections.concat([{ specName: spec.name, value: value }]),
+                                texts: combo.texts.concat([value])
+                            });
+                        });
+                    });
+                    combos = next;
+                });
+                if (combos.length > MAX_SKUS) {
+                    Shop.showMessage('规格组合超过 ' + MAX_SKUS + ' 个，请减少规格值', 'warning', '#skuMessage');
+                    return;
+                }
+
+                generatedCombos = combos;
+                Shop.clear(skuPreviewBody);
+                const basePrice = Number(skuProduct && skuProduct.price) || 0;
+                const baseStock = Number(skuProduct && skuProduct.stock) || 0;
+                combos.forEach(function (combo, index) {
+                    const row = document.createElement('tr');
+                    row.dataset.index = String(index);
+
+                    row.appendChild(Shop.el('td', 'small fw-semibold', combo.texts.join(' / ')));
+
+                    const codeCell = document.createElement('td');
+                    const code = document.createElement('input');
+                    code.type = 'text';
+                    code.className = 'form-control form-control-sm sku-code';
+                    code.maxLength = 64;
+                    code.placeholder = '自动生成';
+                    codeCell.appendChild(code);
+                    row.appendChild(codeCell);
+
+                    const priceCell = document.createElement('td');
+                    const price = document.createElement('input');
+                    price.type = 'number';
+                    price.className = 'form-control form-control-sm sku-price';
+                    price.min = '0';
+                    price.step = '0.01';
+                    price.value = basePrice.toFixed(2);
+                    priceCell.appendChild(price);
+                    row.appendChild(priceCell);
+
+                    const stockCell = document.createElement('td');
+                    const stock = document.createElement('input');
+                    stock.type = 'number';
+                    stock.className = 'form-control form-control-sm sku-stock';
+                    stock.min = '0';
+                    stock.step = '1';
+                    stock.value = String(baseStock);
+                    stockCell.appendChild(stock);
+                    row.appendChild(stockCell);
+
+                    const statusCell = document.createElement('td');
+                    const status = document.createElement('select');
+                    status.className = 'form-select form-select-sm sku-status';
+                    const on = document.createElement('option');
+                    on.value = '1';
+                    on.textContent = '在售';
+                    const off = document.createElement('option');
+                    off.value = '0';
+                    off.textContent = '下架';
+                    status.appendChild(on);
+                    status.appendChild(off);
+                    statusCell.appendChild(status);
+                    row.appendChild(statusCell);
+
+                    skuPreviewBody.appendChild(row);
+                });
+                skuPreview.hidden = false;
+            }
+
+            async function saveSkuConfig() {
+                if (!skuProduct || submitting) {
+                    return;
+                }
+                let specs;
+                try {
+                    specs = readSpecs();
+                } catch (error) {
+                    Shop.showMessage(error.message, 'warning', '#skuMessage');
+                    return;
+                }
+                const rows = skuPreviewBody.querySelectorAll('tr');
+                if (rows.length === 0) {
+                    Shop.showMessage('请先生成 SKU 组合', 'warning', '#skuMessage');
+                    return;
+                }
+                const skus = [];
+                try {
+                    rows.forEach(function (row) {
+                        const index = Number(row.dataset.index);
+                        const combo = generatedCombos[index];
+                        const price = Number(row.querySelector('.sku-price').value);
+                        const stock = Number(row.querySelector('.sku-stock').value);
+                        if (!Number.isFinite(price) || price < 0) {
+                            throw new Error('SKU 价格不合法：' + combo.texts.join(' / '));
+                        }
+                        if (!Number.isInteger(stock) || stock < 0) {
+                            throw new Error('SKU 库存必须为非负整数：' + combo.texts.join(' / '));
+                        }
+                        const code = row.querySelector('.sku-code').value.trim();
+                        const item = {
+                            price: price,
+                            stock: stock,
+                            status: Number(row.querySelector('.sku-status').value),
+                            specValues: combo.selections
+                        };
+                        if (code) {
+                            item.skuCode = code;
+                        }
+                        skus.push(item);
+                    });
+                } catch (error) {
+                    Shop.showMessage(error.message, 'warning', '#skuMessage');
+                    return;
+                }
+
+                // 后端规格值使用对象结构 { value }，前端编辑时以逗号分隔字符串维护
+                const specPayload = specs.map(function (spec) {
+                    return {
+                        name: spec.name,
+                        values: spec.values.map(function (value) {
+                            return { value: value };
+                        })
+                    };
+                });
+
+                submitting = true;
+                Shop.clearMessages('#skuMessage');
+                Shop.setBusy(saveSkuConfigBtn, true, '保存中...');
+                try {
+                    await Shop.api('/product/' + encodeURIComponent(skuProduct.id) + '/skus/config', {
+                        method: 'POST',
+                        data: { specs: specPayload, skus: skus }
+                    });
+                    Shop.showMessage('SKU 配置已保存', 'success', '#skuMessage');
+                    await loadProducts();
+                    const refreshed = await Shop.api('/product/detail/' + encodeURIComponent(skuProduct.id));
+                    if (refreshed) {
+                        skuProduct = refreshed;
+                    }
+                    await loadSkuData();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#skuMessage');
+                    }
+                } finally {
+                    submitting = false;
+                    Shop.setBusy(saveSkuConfigBtn, false);
+                }
+            }
+
+            form.addEventListener('submit', saveProduct);
+            cancelEditBtn.addEventListener('click', resetForm);
+            filterForm.addEventListener('submit', function (event) {
+                event.preventDefault();
+                state.keyword = keywordInput.value.trim();
+                state.categoryId = categoryFilter.value;
+                state.status = statusFilter.value;
+                state.page = 1;
+                loadProducts();
+            });
+            categoryFilter.addEventListener('change', function () {
+                state.categoryId = categoryFilter.value;
+                state.page = 1;
+                loadProducts();
+            });
+            statusFilter.addEventListener('change', function () {
+                state.status = statusFilter.value;
+                state.page = 1;
+                loadProducts();
+            });
+            addSpecBtn.addEventListener('click', function () {
+                if (specRows.querySelectorAll('.spec-row').length >= MAX_SPECS) {
+                    Shop.showMessage('最多支持 ' + MAX_SPECS + ' 个规格项', 'warning', '#skuMessage');
+                    return;
+                }
+                addSpecRow('', '');
+            });
+            generateSkuBtn.addEventListener('click', generateCombinations);
+            saveSkuConfigBtn.addEventListener('click', saveSkuConfig);
+            skuModalElement.addEventListener('hidden.bs.modal', function () {
+                skuProduct = null;
+                generatedCombos = [];
+            });
+
+            Shop.requireUser('admin-product').then(function (user) {
+                currentUser = user;
+                if (!user || Number(user.role) !== 1) {
+                    Shop.showMessage('只有管理员可以访问商品管理', 'danger', '#pageMessage');
+                    form.querySelectorAll('input, select, button, textarea').forEach(function (element) {
+                        element.disabled = true;
+                    });
+                    renderProducts({ items: [] });
+                    return;
+                }
+                loadCategories().then(loadProducts);
+            }).catch(function (error) {
+                if (error.status !== 401 && !error.redirected) {
+                    Shop.reportError(error, '#pageMessage');
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

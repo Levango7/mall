@@ -3,8 +3,14 @@ package com.example.ecommerce;
 import com.example.ecommerce.common.CurrentUser;
 import com.example.ecommerce.entity.User;
 import com.example.ecommerce.mapper.UserMapper;
+import com.example.ecommerce.payment.ChannelNotification;
 import com.example.ecommerce.payment.MockPaymentGateway;
 import com.example.ecommerce.payment.PaymentGateway;
+import com.example.ecommerce.payment.PaymentGatewayRegistry;
+import com.example.ecommerce.payment.PaymentLaunchCommand;
+import com.example.ecommerce.payment.PaymentLaunchResult;
+import com.example.ecommerce.payment.PaymentNotification;
+import com.example.ecommerce.payment.PaymentQueryResult;
 import com.example.ecommerce.payment.RefundCommand;
 import com.example.ecommerce.payment.RefundQueryResult;
 import com.example.ecommerce.payment.RefundResult;
@@ -240,7 +246,7 @@ class RefundIntegrationTest {
                 .buildSuccessNotify(paymentNo, "MOCKTRADEREF0009", "7999.00");
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         notify.forEach(form::add);
-        mockMvc.perform(post("/api/payment/notify")
+        mockMvc.perform(post("/api/payment/notify/mock")
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .params(form))
                 .andExpect(status().isOk())
@@ -275,7 +281,8 @@ class RefundIntegrationTest {
         assertThat(stock()).isEqualTo(99);
 
         // 部分退款成功后，订单操作不再被阻塞（管理员可发货）
-        mockMvc.perform(put("/api/order/{id}/status", orderId).session(adminSession).param("action", "SHIP"))
+        mockMvc.perform(put("/api/order/{id}/status", orderId).session(adminSession).param("action", "SHIP")
+                        .param("shippingCompany", "顺丰速运").param("shippingNo", "SF9876543210"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value(2));
 
@@ -408,27 +415,76 @@ class RefundIntegrationTest {
     }
 
     /**
-     * 退款服务内部固定使用 Spring 注入的网关。为了在不启动第二套上下文的情况下模拟异常/恢复，
-     * 测试通过反射替换其 gateway 字段，测试结束后恢复由 JUnit 新上下文/后续赋值控制。
+     * 退款服务按 provider 从注册表取网关。测试通过替换注册表中的 MOCK 实例模拟异常/恢复。
      */
     private static final class RefundServiceImplAccessor {
         private final RefundService service;
-        private final PaymentGateway gateway;
+        private final PaymentGatewayRegistry registry;
+        private final PaymentGateway replacement;
 
         RefundServiceImplAccessor(RefundService service, PaymentGateway gateway) {
             this.service = service;
-            this.gateway = gateway;
+            this.replacement = gateway;
             try {
-                java.lang.reflect.Field field = service.getClass().getDeclaredField("gateway");
+                Object target = service;
+                if (org.springframework.aop.support.AopUtils.isAopProxy(service)) {
+                    target = ((org.springframework.aop.framework.Advised) service).getTargetSource().getTarget();
+                }
+                java.lang.reflect.Field field = findField(target.getClass(), "gatewayRegistry");
                 field.setAccessible(true);
-                field.set(service, gateway);
-            } catch (ReflectiveOperationException ex) {
+                registry = (PaymentGatewayRegistry) field.get(target);
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+            install();
+        }
+
+        void install() {
+            try {
+                Object target = service;
+                if (org.springframework.aop.support.AopUtils.isAopProxy(service)) {
+                    target = ((org.springframework.aop.framework.Advised) service).getTargetSource().getTarget();
+                }
+                java.util.Map<String, PaymentGateway> replacements = new java.util.LinkedHashMap<>();
+                for (PaymentGateway candidate : allGateways(registry)) {
+                    replacements.put(candidate.provider(),
+                            candidate.provider().equals(replacement.provider()) ? replacement : candidate);
+                }
+                if (!replacements.containsKey(replacement.provider())) {
+                    replacements.put(replacement.provider(), replacement);
+                }
+                String defaultProvider = registry.supports(replacement.provider())
+                        ? registry.defaultProvider() : replacement.provider();
+                java.lang.reflect.Field registryField = findField(target.getClass(), "gatewayRegistry");
+                registryField.setAccessible(true);
+                registryField.set(target, new PaymentGatewayRegistry(replacements, defaultProvider));
+            } catch (Exception ex) {
                 throw new IllegalStateException(ex);
             }
         }
 
+        private static java.lang.reflect.Field findField(Class<?> type, String name) throws NoSuchFieldException {
+            Class<?> current = type;
+            while (current != null) {
+                try {
+                    return current.getDeclaredField(name);
+                } catch (NoSuchFieldException ignored) {
+                    current = current.getSuperclass();
+                }
+            }
+            throw new NoSuchFieldException(name);
+        }
+
+        private java.util.List<PaymentGateway> allGateways(PaymentGatewayRegistry registry) {
+            java.util.List<PaymentGateway> result = new java.util.ArrayList<>();
+            for (PaymentGatewayRegistry.ChannelView channel : registry.channelViews()) {
+                result.add(registry.get(channel.getProvider()));
+            }
+            return result;
+        }
+
         void approve(String refundNo) {
-            service.approve(refundNo, "异常测试");
+            service.approve(refundNo, null, "异常测试");
         }
 
         void sync(String refundNo) {
@@ -468,7 +524,7 @@ class RefundIntegrationTest {
             executor.submit(() -> {
                 try {
                     start.await();
-                    refundService.approve(refundNo, "并发");
+                    refundService.approve(refundNo, null, "并发");
                     outcomes.add("OK");
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
@@ -603,12 +659,95 @@ class RefundIntegrationTest {
         assertThat(reserved).isEqualByComparingTo("5000.00");
     }
 
+    @Test
+    void refundSuccessNotificationIsIdempotentAndProcessingNotificationDoesNotComplete() throws Exception {
+        User buyer = createUser("refund-notify");
+        MockHttpSession buyerSession = sessionFor(buyer);
+        Long orderId = createPaidOrder(buyerSession, buyer.getId(), "idem-refund-notify-0001",
+                "MOCKNOTIFY0001");
+        String refundNo = applyRefund(buyerSession, orderId, "7999.00", "通知退款");
+        jdbcTemplate.update("UPDATE refund SET status = 1 WHERE refund_no = ?", refundNo);
+        String paymentNo = jdbcTemplate.queryForObject(
+                "SELECT payment_no FROM refund WHERE refund_no = ?", String.class, refundNo);
+
+        ChannelNotification processing = ChannelNotification.refund(paymentNo, refundNo,
+                paymentGateway.appId(), null, "MOCKNOTIFY0001", "CHREF-N1", "PROCESSING",
+                "7999.00", "EVT-REF-PROCESSING");
+        refundService.handleRefundNotification(processing);
+        assertThat(count("SELECT COUNT(*) FROM refund WHERE refund_no = '" + refundNo + "' AND status = 1"))
+                .isEqualTo(1);
+
+        ChannelNotification success = ChannelNotification.refund(paymentNo, refundNo,
+                paymentGateway.appId(), null, "MOCKNOTIFY0001", "CHREF-N1", "SUCCESS",
+                "7999.00", "EVT-REF-SUCCESS");
+        refundService.handleRefundNotification(success);
+        refundService.handleRefundNotification(success);
+        assertThat(count("SELECT COUNT(*) FROM refund WHERE refund_no = '" + refundNo + "' AND status = 2"))
+                .isEqualTo(1);
+        assertThat(stock()).isEqualTo(100);
+    }
+
+    @Test
+    void wechatPartialAndFinalRefundUseOriginalChannelAndRestoreStockOnce() throws Exception {
+        verifyChannelRefundLifecycle("WECHAT", "wx_app", "wx_mch");
+    }
+
+    @Test
+    void douyinPartialAndFinalRefundUseOriginalChannelAndRestoreStockOnce() throws Exception {
+        verifyChannelRefundLifecycle("DOUYIN", "dy_app", "dy_mch");
+    }
+
+    private void verifyChannelRefundLifecycle(String provider, String appId, String mchId) throws Exception {
+        RecordingChannelGateway gateway = new RecordingChannelGateway(provider, appId, mchId);
+        installGateway(gateway);
+        User buyer = createUser("refund-" + provider.toLowerCase());
+        User admin = createAdmin("refund-" + provider.toLowerCase() + "-admin");
+        MockHttpSession buyerSession = sessionFor(buyer);
+        MockHttpSession adminSession = sessionFor(admin);
+        Long orderId = createOrder(buyerSession, buyer.getId(), "idem-refund-" + provider + "-001");
+        String paymentNo = "PAY" + provider + System.currentTimeMillis();
+        jdbcTemplate.update("INSERT INTO payment (payment_no, order_id, user_id, provider, amount, status,"
+                        + " channel_trade_no, idempotency_key, paid_time, expire_time, create_time, update_time)"
+                        + " VALUES (?, ?, ?, ?, 7999.00, 1, ?, ?, CURRENT_TIMESTAMP,"
+                        + " CURRENT_TIMESTAMP + INTERVAL '30 minutes', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                paymentNo, orderId, buyer.getId(), provider, provider + "TRADE0001",
+                "idem-refund-" + provider + "-002");
+        jdbcTemplate.update("UPDATE \"order\" SET status = 1 WHERE id = ?", orderId);
+
+        String firstRefundNo = applyRefund(buyerSession, orderId, "100.00", "部分退款");
+        mockMvc.perform(post("/api/refund/{refundNo}/approve", firstRefundNo).session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"remark\":\"同意\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(2));
+        assertThat(gateway.refundCommands).isEqualTo(1);
+        assertThat(gateway.lastTotalAmount).isEqualByComparingTo("7999.00");
+        assertThat(gateway.lastAmount).isEqualByComparingTo("100.00");
+        assertThat(stock()).isEqualTo(99);
+
+        String finalRefundNo = applyRefund(buyerSession, orderId, "7899.00", "剩余退款");
+        mockMvc.perform(post("/api/refund/{refundNo}/approve", finalRefundNo).session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"remark\":\"同意\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(2));
+        assertThat(gateway.refundCommands).isEqualTo(2);
+        assertThat(count("SELECT COUNT(*) FROM payment WHERE payment_no = '" + paymentNo + "' AND status = 4"))
+                .isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM \"order\" WHERE id = " + orderId + " AND status = 5"))
+                .isEqualTo(1);
+        assertThat(stock()).isEqualTo(100);
+    }
+
+    private void installGateway(PaymentGateway replacement) {
+        RefundServiceImplAccessor accessor = new RefundServiceImplAccessor(refundService, replacement);
+        accessor.install();
+    }
+
     private void pay(String paymentNo, String tradeNo) throws Exception {
         Map<String, String> notify = ((MockPaymentGateway) paymentGateway)
                 .buildSuccessNotify(paymentNo, tradeNo, "7999.00");
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         notify.forEach(form::add);
-        mockMvc.perform(post("/api/payment/notify")
+        mockMvc.perform(post("/api/payment/notify/mock")
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .params(form))
                 .andExpect(status().isOk());
@@ -682,13 +821,57 @@ class RefundIntegrationTest {
     }
 
     private String createPayment(MockHttpSession session, Long orderId, String key) throws Exception {
+        return createPayment(session, orderId, key, null);
+    }
+
+    private String createPayment(MockHttpSession session, Long orderId, String key, String provider)
+            throws Exception {
+        String providerField = provider == null ? "" : ",\"provider\":\"" + provider + "\"";
         String response = mockMvc.perform(post("/api/payment/create").session(session)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"orderId\":" + orderId + ",\"idempotencyKey\":\"" + key + "\"}"))
+                        .content("{\"orderId\":" + orderId + ",\"idempotencyKey\":\"" + key + "\""
+                                + providerField + "}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.paymentNo").isString())
                 .andReturn().getResponse().getContentAsString();
         return objectMapper.readTree(response).path("data").path("paymentNo").asText();
+    }
+
+    private static final class RecordingChannelGateway implements PaymentGateway {
+        private final String provider;
+        private final String appId;
+        private final String mchId;
+        int refundCommands;
+        BigDecimal lastAmount;
+        BigDecimal lastTotalAmount;
+
+        RecordingChannelGateway(String provider, String appId, String mchId) {
+            this.provider = provider;
+            this.appId = appId;
+            this.mchId = mchId;
+        }
+
+        @Override public String provider() { return provider; }
+        @Override public String appId() { return appId; }
+        @Override public String mchId() { return mchId; }
+        @Override public PaymentLaunchResult launch(PaymentLaunchCommand command) {
+            throw new UnsupportedOperationException();
+        }
+        @Override public PaymentQueryResult query(String paymentNo) {
+            throw new UnsupportedOperationException();
+        }
+        @Override public RefundResult refund(RefundCommand command) {
+            refundCommands++;
+            lastAmount = command.getAmount();
+            lastTotalAmount = command.getTotalAmount();
+            return RefundResult.success(provider + "REFUND" + refundCommands);
+        }
+        @Override public RefundQueryResult queryRefund(String paymentNo, String refundNo) {
+            return RefundQueryResult.queried("REFUND_SUCCESS", lastAmount.toPlainString(), "CHREF1");
+        }
+        @Override public ChannelNotification parseNotification(PaymentNotification notification) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     private int stock() {

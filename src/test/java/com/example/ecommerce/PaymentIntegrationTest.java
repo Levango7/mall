@@ -248,7 +248,9 @@ class PaymentIntegrationTest {
                 ready.countDown();
                 try {
                     start.await();
-                    replies.add(paymentService.handleNotify(new HashMap<>(notify)).getReply());
+                    replies.add(paymentService.handleNotification(
+                            com.example.ecommerce.payment.PaymentNotification.form("MOCK",
+                                    new HashMap<>(notify))).getReply());
                 } catch (Exception ex) {
                     replies.add("error:" + ex.getMessage());
                 } finally {
@@ -264,6 +266,56 @@ class PaymentIntegrationTest {
         assertThat(replies).hasSize(2).containsOnly("success");
         assertThat(count("SELECT COUNT(*) FROM payment WHERE status = 1")).isEqualTo(1);
         assertThat(count("SELECT COUNT(*) FROM \"order\" WHERE id = " + orderId + " AND status = 1")).isEqualTo(1);
+    }
+
+    @Test
+    void channelSelectionIsValidatedAndDoesNotSilentlySwitchProvider() throws Exception {
+        User buyer = createUser("pay-channel");
+        MockHttpSession session = sessionFor(buyer);
+        Long orderId = createOrder(session, buyer.getId(), "idem-pay-channel-00001");
+
+        mockMvc.perform(get("/api/payment/channels"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].provider").value("MOCK"))
+                .andExpect(jsonPath("$.data[0].displayName").isString())
+                .andExpect(jsonPath("$.data[0].defaultChannel").value(true))
+                .andExpect(jsonPath("$.data[0].privateKey").doesNotExist())
+                .andExpect(jsonPath("$.data[0].apiV3Key").doesNotExist());
+
+        String defaultResponse = mockMvc.perform(post("/api/payment/create").session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentPayload(orderId, "idem-pay-channel-00002")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String paymentNo = objectMapper.readTree(defaultResponse).path("data").path("paymentNo").asText();
+        assertThat(jdbcTemplate.queryForObject("SELECT provider FROM payment WHERE payment_no = ?",
+                String.class, paymentNo)).isEqualTo("MOCK");
+
+        // 同一订单的未过期支付单不能换渠道。
+        mockMvc.perform(post("/api/payment/create").session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentPayload(orderId, "idem-pay-channel-00003", "ALIPAY")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_CHANNEL_MISMATCH"));
+
+        // 同一幂等键也不能换渠道，即使订单已经不可支付也优先返回幂等冲突。
+        mockMvc.perform(post("/api/payment/create").session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentPayload(orderId, "idem-pay-channel-00002", "ALIPAY")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_IDEMPOTENCY_CONFLICT"));
+
+        Long secondOrderId = createOrder(session, buyer.getId(), "idem-pay-channel-00004");
+        mockMvc.perform(post("/api/payment/create").session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentPayload(secondOrderId, "idem-pay-channel-00005", "WECHAT")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_CHANNEL_DISABLED"));
+
+        mockMvc.perform(post("/api/payment/create").session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentPayload(secondOrderId, "idem-pay-channel-00006", "UNKNOWN")))
+                .andExpect(status().isConflict());
     }
 
     @Test
@@ -284,7 +336,7 @@ class PaymentIntegrationTest {
     private ResultActions postNotify(Map<String, String> params) throws Exception {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         params.forEach(form::add);
-        return mockMvc.perform(post("/api/payment/notify")
+        return mockMvc.perform(post("/api/payment/notify/mock")
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .params(form));
     }
@@ -337,7 +389,12 @@ class PaymentIntegrationTest {
     }
 
     private String paymentPayload(Long orderId, String key) {
-        return "{\"orderId\":" + orderId + ",\"idempotencyKey\":\"" + key + "\"}";
+        return paymentPayload(orderId, key, null);
+    }
+
+    private String paymentPayload(Long orderId, String key, String provider) {
+        String providerField = provider == null ? "" : ",\"provider\":\"" + provider + "\"";
+        return "{\"orderId\":" + orderId + ",\"idempotencyKey\":\"" + key + "\"" + providerField + "}";
     }
 
     private int count(String sql) {

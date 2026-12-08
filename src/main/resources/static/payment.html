@@ -14,7 +14,7 @@
     <main class="container py-4">
         <div class="mb-3">
             <h1 class="h3 mb-1">支付结果</h1>
-            <p class="text-muted mb-0">订单状态以服务端支付结果为准；若尚未到账，可手动刷新状态。</p>
+            <p class="text-muted mb-0" id="pageSubtitle">订单状态以服务端支付结果为准，本页会自动确认支付状态。</p>
         </div>
         <div id="pageMessage"></div>
         <div id="paymentPanel">
@@ -30,6 +30,31 @@
 
             const paymentPanel = document.getElementById('paymentPanel');
             const paymentNo = (new URLSearchParams(window.location.search).get('paymentNo') || '').trim();
+            const POLL_INTERVAL_MS = 3000;
+            const MAX_POLL_ATTEMPTS = 40;
+            const PROVIDER_TEXT = {
+                ALIPAY: '支付宝',
+                WECHAT: '微信支付',
+                DOUYIN: '抖音支付',
+                MOCK: '模拟网关'
+            };
+            const STATUS_TEXT = {
+                0: '待支付',
+                1: '支付成功',
+                2: '已关闭',
+                3: '异常待处理',
+                4: '已退款'
+            };
+
+            let currentPayment = null;
+            let pollTimer = null;
+            let countdownTimer = null;
+            let pollAttempts = 0;
+            let pollErrors = 0;
+            let expired = false;
+            let countdownEl = null;
+            let pollHintEl = null;
+            let heroEl = null;
 
             async function initialize() {
                 try {
@@ -38,7 +63,7 @@
                         renderEmpty('缺少支付单号，请从订单页重新发起支付');
                         return;
                     }
-                    await loadDetail();
+                    await loadDetail(false);
                 } catch (error) {
                     if (error.status !== 401 && !error.redirected) {
                         Shop.reportError(error, '#pageMessage');
@@ -53,6 +78,8 @@
             }
 
             function renderEmpty(message) {
+                stopPolling();
+                stopCountdown();
                 Shop.clear(paymentPanel);
                 const state = Shop.el('div', 'empty-state');
                 state.appendChild(Shop.el('p', 'mb-3', message));
@@ -69,8 +96,75 @@
                 return wrapper;
             }
 
+            function statusOf(payment) {
+                const status = Number(payment && payment.status);
+                return Object.prototype.hasOwnProperty.call(STATUS_TEXT, status)
+                    ? status : -1;
+            }
+
+            function statusTextOf(payment) {
+                if (payment && typeof payment.statusText === 'string' && payment.statusText.trim()) {
+                    return payment.statusText.trim();
+                }
+                return STATUS_TEXT[statusOf(payment)] || '未知状态';
+            }
+
+            function providerText(provider) {
+                return PROVIDER_TEXT[String(provider || '').toUpperCase()] || provider || '—';
+            }
+
+            function parseTime(value) {
+                if (value === null || value === undefined || value === '') {
+                    return null;
+                }
+                const time = typeof value === 'number' ? value : new Date(value).getTime();
+                return Number.isFinite(time) ? time : null;
+            }
+
+            function formatRemaining(millis) {
+                const totalSeconds = Math.max(0, Math.floor(millis / 1000));
+                const minutes = Math.floor(totalSeconds / 60);
+                const seconds = totalSeconds % 60;
+                return String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
+            }
+
             function renderPayment(payment) {
+                const previousStatus = currentPayment ? statusOf(currentPayment) : -1;
+                const status = statusOf(payment);
+                currentPayment = payment;
+                if (status !== 0) {
+                    expired = false;
+                }
                 Shop.clear(paymentPanel);
+
+                heroEl = Shop.el('article', 'payment-hero status-' + (status >= 0 ? status : 'unknown'));
+                heroEl.appendChild(Shop.el('div', 'payment-status-text', statusTextOf(payment)));
+                heroEl.appendChild(Shop.el('div', 'payment-amount', Shop.money(payment.amount)));
+                countdownEl = null;
+                pollHintEl = null;
+                if (status === 0) {
+                    countdownEl = Shop.el('div', 'payment-countdown', '正在计算剩余支付时间...');
+                    countdownEl.setAttribute('aria-live', 'polite');
+                    heroEl.appendChild(countdownEl);
+                    pollHintEl = Shop.el('div', 'payment-poll-hint', expired
+                        ? '自动刷新已停止，可手动刷新或返回订单'
+                        : '正在自动确认支付结果...');
+                    pollHintEl.setAttribute('aria-live', 'polite');
+                    heroEl.appendChild(pollHintEl);
+                    if (expired) {
+                        heroEl.appendChild(expiredNotice());
+                    }
+                } else if (status === 1) {
+                    heroEl.appendChild(Shop.el('div', 'payment-poll-hint', '订单已进入待发货状态'));
+                } else if (status === 2) {
+                    heroEl.appendChild(Shop.el('div', 'payment-poll-hint', '支付单已关闭，未完成支付'));
+                } else if (status === 3) {
+                    heroEl.appendChild(Shop.el('div', 'payment-poll-hint',
+                        '支付结果异常，请勿重复支付，系统将人工核实处理'));
+                } else if (status === 4) {
+                    heroEl.appendChild(Shop.el('div', 'payment-poll-hint', '该支付单已完成退款'));
+                }
+                paymentPanel.appendChild(heroEl);
 
                 const card = Shop.el('article', 'order-card');
                 const header = Shop.el('div', 'order-header');
@@ -78,22 +172,23 @@
                 heading.appendChild(Shop.el('div', 'order-no', '支付单号：' + (payment.paymentNo || '—')));
                 heading.appendChild(Shop.el('div', 'order-meta mt-1', '订单号：' + (payment.orderNo || '—')));
                 header.appendChild(heading);
-                header.appendChild(Shop.createStatusBadge(payment));
                 card.appendChild(header);
 
                 const detail = document.createElement('dl');
                 detail.className = 'recipient-grid';
                 Shop.appendAll(detail, [
                     createInfoTerm('支付金额', Shop.money(payment.amount)),
-                    createInfoTerm('支付渠道', payment.provider || '—'),
+                    createInfoTerm('支付渠道', providerText(payment.provider)),
                     createInfoTerm('渠道流水号', payment.channelTradeNo || '—'),
                     createInfoTerm('支付时间', payment.paidTime ? Shop.formatDate(payment.paidTime) : '—'),
-                    createInfoTerm('创建时间', payment.createTime ? Shop.formatDate(payment.createTime) : '—')
+                    createInfoTerm('创建时间', payment.createTime ? Shop.formatDate(payment.createTime) : '—'),
+                    createInfoTerm('支付截止时间', payment.expireTime
+                        ? Shop.formatDate(payment.expireTime) : '—')
                 ]);
                 card.appendChild(detail);
 
-                const actions = Shop.el('div', 'order-actions');
-                if (Number(payment.status) === 0) {
+                const actions = Shop.el('div', 'order-actions payment-actions');
+                if (status === 0) {
                     const refresh = Shop.el('button', 'btn btn-primary btn-sm', '我已完成支付，刷新状态');
                     refresh.type = 'button';
                     refresh.addEventListener('click', function () {
@@ -102,7 +197,8 @@
                     actions.appendChild(refresh);
                 }
                 if (Shop.positiveId(payment.orderId) !== null) {
-                    const orderLink = Shop.el('a', 'btn btn-outline-secondary btn-sm', '查看订单');
+                    const orderLink = Shop.el('a', 'btn ' + (status === 0 ? 'btn-outline-secondary' : 'btn-primary')
+                        + ' btn-sm', status === 2 ? '返回订单重新发起' : '查看订单');
                     orderLink.href = 'order.html?orderId=' + encodeURIComponent(payment.orderId);
                     actions.appendChild(orderLink);
                 }
@@ -113,13 +209,147 @@
 
                 paymentPanel.appendChild(card);
 
-                if (Number(payment.status) === 1) {
+                syncTimers();
+
+                if (status === 1 && previousStatus !== 1) {
                     Shop.showMessage('支付成功，订单已进入待发货状态', 'success', '#pageMessage');
+                } else if (status === 3 && previousStatus !== 3) {
+                    Shop.showMessage('支付结果异常，请勿重复支付，如有疑问请联系客服', 'warning', '#pageMessage');
                 }
             }
 
-            async function loadDetail() {
-                renderLoading();
+            function expiredNotice() {
+                const notice = Shop.el('div', 'alert alert-light payment-expired-notice mb-0',
+                    '支付时间已结束。若你已完成支付，请点击手动刷新；未支付请返回订单重新下单。');
+                notice.setAttribute('role', 'alert');
+                return notice;
+            }
+
+            function syncTimers() {
+                stopPolling();
+                stopCountdown();
+                if (!currentPayment || statusOf(currentPayment) !== 0 || expired) {
+                    return;
+                }
+                startCountdown();
+                schedulePolling();
+            }
+
+            function startCountdown() {
+                const deadline = parseTime(currentPayment.expireTime);
+                if (deadline === null) {
+                    if (countdownEl) {
+                        countdownEl.hidden = true;
+                    }
+                    return;
+                }
+                const tick = function () {
+                    const remaining = deadline - Date.now();
+                    if (remaining <= 0) {
+                        if (countdownEl) {
+                            countdownEl.textContent = '支付时间已结束';
+                        }
+                        handleExpired();
+                        return;
+                    }
+                    if (countdownEl) {
+                        countdownEl.textContent = '剩余支付时间 ' + formatRemaining(remaining);
+                    }
+                };
+                tick();
+                if (!expired) {
+                    countdownTimer = window.setInterval(tick, 1000);
+                }
+            }
+
+            function handleExpired() {
+                if (expired) {
+                    return;
+                }
+                expired = true;
+                stopPolling();
+                stopCountdown();
+                if (pollHintEl) {
+                    pollHintEl.textContent = '自动刷新已停止，可手动刷新或返回订单';
+                }
+                if (heroEl && !heroEl.querySelector('.payment-expired-notice')) {
+                    heroEl.appendChild(expiredNotice());
+                }
+            }
+
+            function schedulePolling() {
+                if (expired || !currentPayment || statusOf(currentPayment) !== 0) {
+                    return;
+                }
+                if (pollAttempts >= MAX_POLL_ATTEMPTS) {
+                    if (pollHintEl) {
+                        pollHintEl.textContent = '自动刷新已暂停，请手动刷新状态';
+                    }
+                    return;
+                }
+                pollTimer = window.setTimeout(pollOnce, POLL_INTERVAL_MS);
+            }
+
+            function stopPolling() {
+                if (pollTimer !== null) {
+                    window.clearTimeout(pollTimer);
+                    pollTimer = null;
+                }
+            }
+
+            function stopCountdown() {
+                if (countdownTimer !== null) {
+                    window.clearInterval(countdownTimer);
+                    countdownTimer = null;
+                }
+            }
+
+            async function pollOnce() {
+                pollTimer = null;
+                if (expired || !currentPayment || statusOf(currentPayment) !== 0) {
+                    return;
+                }
+                pollAttempts++;
+                if (pollHintEl) {
+                    pollHintEl.textContent = '正在自动确认支付结果（第 ' + pollAttempts + ' 次）...';
+                }
+                try {
+                    // 大部分轮询读取本地状态；每隔几次主动向渠道查单，避免回调延迟
+                    const data = pollAttempts % 5 === 0
+                        ? await Shop.api('/payment/sync', {
+                            method: 'POST',
+                            params: { paymentNo: paymentNo }
+                        })
+                        : await Shop.api('/payment/detail', {
+                            params: { paymentNo: paymentNo }
+                        });
+                    if (!data || typeof data !== 'object') {
+                        throw new Error('支付信息响应格式不正确');
+                    }
+                    pollErrors = 0;
+                    renderPayment(data);
+                } catch (error) {
+                    if (error.status === 401 || error.redirected) {
+                        return;
+                    }
+                    pollErrors++;
+                    if (pollErrors >= 5) {
+                        if (pollHintEl) {
+                            pollHintEl.textContent = '自动刷新已暂停，请手动刷新状态';
+                        }
+                        return;
+                    }
+                    if (pollHintEl) {
+                        pollHintEl.textContent = '自动刷新暂时失败，正在重试...';
+                    }
+                    schedulePolling();
+                }
+            }
+
+            async function loadDetail(silent) {
+                if (!silent) {
+                    renderLoading();
+                }
                 try {
                     const data = await Shop.api('/payment/detail', { params: { paymentNo: paymentNo } });
                     if (!data || typeof data !== 'object') {
@@ -127,21 +357,37 @@
                     }
                     renderPayment(data);
                 } catch (error) {
-                    if (error.status !== 401) {
-                        Shop.reportError(error, '#pageMessage');
-                        renderEmpty(error.status === 404 ? '支付单不存在或你无权查看' : '支付信息加载失败，请稍后重试');
+                    if (error.status === 401 || error.redirected) {
+                        return;
                     }
+                    if (silent) {
+                        pollErrors++;
+                        if (pollHintEl) {
+                            pollHintEl.textContent = '自动刷新暂时失败，正在重试...';
+                        }
+                        if (pollErrors < 5) {
+                            schedulePolling();
+                        }
+                        return;
+                    }
+                    Shop.reportError(error, '#pageMessage');
+                    renderEmpty(error.status === 404 ? '支付单不存在或你无权查看' : '支付信息加载失败，请稍后重试');
                 }
             }
 
             async function syncPayment(button) {
                 Shop.clearMessages('#pageMessage');
                 Shop.setBusy(button, true, '正在确认支付结果...');
+                pollAttempts = 0;
+                pollErrors = 0;
                 try {
                     const data = await Shop.api('/payment/sync', {
                         method: 'POST',
                         params: { paymentNo: paymentNo }
                     });
+                    if (!data || typeof data !== 'object') {
+                        throw new Error('支付信息响应格式不正确');
+                    }
                     renderPayment(data);
                 } catch (error) {
                     if (error.status !== 401) {

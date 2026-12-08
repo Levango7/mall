@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.example.ecommerce.mapper.PaymentNotifyLogMapper">
+    <resultMap id="notifyLogMap" type="com.example.ecommerce.entity.PaymentNotifyLog">
+        <id column="id" property="id"/>
+        <result column="payment_no" property="paymentNo"/>
+        <result column="channel_trade_no" property="channelTradeNo"/>
+        <result column="trade_status" property="tradeStatus"/>
+        <result column="total_amount" property="totalAmount"/>
+        <result column="sign_verified" property="signVerified"/>
+        <result column="process_result" property="processResult"/>
+        <result column="raw_params" property="rawParams"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
     <insert id="insert" parameterType="com.example.ecommerce.entity.PaymentNotifyLog"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO payment_notify_log (payment_no, channel_trade_no, trade_status, total_amount,
@@ -8,4 +20,13 @@
         VALUES (#{paymentNo}, #{channelTradeNo}, #{tradeStatus}, #{totalAmount},
                 #{signVerified}, #{processResult}, #{rawParams}, CURRENT_TIMESTAMP)
     </insert>
+
+    <select id="findByPaymentNo" resultMap="notifyLogMap">
+        SELECT id, payment_no, channel_trade_no, trade_status, total_amount,
+               sign_verified, process_result, raw_params, create_time
+        FROM payment_notify_log
+        WHERE payment_no = #{paymentNo}
+        ORDER BY create_time DESC, id DESC
+        LIMIT #{limit}
+    </select>
 </mapper>

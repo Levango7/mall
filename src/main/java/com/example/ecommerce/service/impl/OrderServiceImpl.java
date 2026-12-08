@@ -1,22 +1,36 @@
 package com.example.ecommerce.service.impl;
 
 import com.example.ecommerce.common.BusinessException;
+import com.example.ecommerce.common.MoneyAllocator;
 import com.example.ecommerce.dto.CartItemView;
+import com.example.ecommerce.dto.CouponApplyView;
 import com.example.ecommerce.dto.CreateOrderRequest;
 import com.example.ecommerce.dto.OrderCreateView;
 import com.example.ecommerce.dto.OrderDetailView;
+import com.example.ecommerce.dto.OrderItemView;
 import com.example.ecommerce.dto.OrderStatus;
+import com.example.ecommerce.dto.OrderPaymentView;
+import com.example.ecommerce.dto.PageView;
+import com.example.ecommerce.dto.UpdateOrderAddressRequest;
 import com.example.ecommerce.entity.Order;
 import com.example.ecommerce.entity.OrderItem;
+import com.example.ecommerce.entity.Payment;
+import com.example.ecommerce.entity.ProductSkuSpec;
 import com.example.ecommerce.mapper.OrderItemMapper;
 import com.example.ecommerce.mapper.OrderMapper;
 import com.example.ecommerce.mapper.PaymentMapper;
 import com.example.ecommerce.mapper.ProductMapper;
+import com.example.ecommerce.mapper.ProductSkuMapper;
+import com.example.ecommerce.mapper.RefundItemMapper;
 import com.example.ecommerce.mapper.RefundMapper;
 import com.example.ecommerce.service.CartService;
+import com.example.ecommerce.service.CouponService;
 import com.example.ecommerce.service.OrderService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,34 +39,55 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
 public class OrderServiceImpl implements OrderService {
     private static final Logger log = LoggerFactory.getLogger(OrderServiceImpl.class);
+    private static final int SKU_NAME_MAX_LENGTH = 200;
 
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final ProductMapper productMapper;
+    private final ProductSkuMapper productSkuMapper;
     private final PaymentMapper paymentMapper;
     private final RefundMapper refundMapper;
+    private final RefundItemMapper refundItemMapper;
     private final CartService cartService;
+    private final CouponService couponService;
     private final TransactionTemplate transactionTemplate;
+    private final ObjectMapper objectMapper;
+    private final long timeoutMinutes;
 
     public OrderServiceImpl(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
-                            ProductMapper productMapper, PaymentMapper paymentMapper,
+                            ProductMapper productMapper, ProductSkuMapper productSkuMapper,
+                            PaymentMapper paymentMapper,
                             RefundMapper refundMapper,
+                            RefundItemMapper refundItemMapper,
                             CartService cartService,
-                            PlatformTransactionManager transactionManager) {
+                            CouponService couponService,
+                            PlatformTransactionManager transactionManager,
+                            ObjectMapper objectMapper,
+                            @Value("${app.order.timeout-minutes:30}") long timeoutMinutes) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.productMapper = productMapper;
+        this.productSkuMapper = productSkuMapper;
         this.paymentMapper = paymentMapper;
         this.refundMapper = refundMapper;
+        this.refundItemMapper = refundItemMapper;
         this.cartService = cartService;
+        this.couponService = couponService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.objectMapper = objectMapper;
+        this.timeoutMinutes = timeoutMinutes;
     }
 
     @Override
@@ -67,24 +102,97 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public List<OrderDetailView> listForUser(Long userId, boolean admin) {
         List<Order> orders = admin ? orderMapper.findAll() : orderMapper.findByUserId(userId);
-        if (orders.isEmpty()) {
-            return Collections.emptyList();
+        return toDetails(orders);
+    }
+
+    @Override
+    public PageView<OrderDetailView> pageForUser(Long userId, boolean admin, int page, int size,
+                                                 Integer status, Long userIdFilter) {
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.min(Math.max(size, 1), 50);
+        int offset = (safePage - 1) * safeSize;
+        List<Order> orders;
+        long total;
+        if (admin) {
+            orders = orderMapper.findPageAll(status, userIdFilter, offset, safeSize);
+            total = orderMapper.countAll(status, userIdFilter);
+        } else {
+            orders = orderMapper.findPageByUserId(userId, status, offset, safeSize);
+            total = orderMapper.countByUserId(userId, status);
         }
-        List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
-        List<OrderItem> allItems = orderItemMapper.findByOrderIds(orderIds);
-        return orders.stream().map(order -> {
-            List<OrderItem> items = allItems.stream()
-                    .filter(item -> order.getId().equals(item.getOrderId()))
-                    .collect(Collectors.toList());
-            return OrderDetailView.from(order, items);
-        }).collect(Collectors.toList());
+        return new PageView<>(toDetails(orders), safePage, safeSize, total);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public OrderDetailView updateAddress(Long userId, Long orderId,
+                                         UpdateOrderAddressRequest request) {
+        Order order = orderMapper.findByUserIdAndId(userId, orderId);
+        if (order == null) {
+            throw BusinessException.notFound("订单不存在或无权访问");
+        }
+        if (order.getStatus() == null || order.getStatus() != OrderStatus.PENDING_PAYMENT) {
+            throw BusinessException.conflict("ORDER_STATUS_CHANGED", "仅待支付订单可修改收货信息");
+        }
+        if (orderMapper.updateRecipient(orderId, userId, request.getRecipientName(),
+                request.getRecipientPhone(), request.getRecipientAddress()) != 1) {
+            throw BusinessException.conflict("ORDER_STATUS_CHANGED", "订单状态已变化，请刷新后重试");
+        }
+        return getForUser(userId, orderId, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int rebuy(Long userId, Long orderId) {
+        Order order = orderMapper.findByUserIdAndId(userId, orderId);
+        if (order == null) {
+            throw BusinessException.notFound("订单不存在或无权访问");
+        }
+        int added = 0;
+        for (OrderItem item : orderItemMapper.findByOrderId(orderId)) {
+            try {
+                if (item.getSkuId() != null) {
+                    cartService.addToCart(userId, item.getProductId(), item.getSkuId(),
+                            item.getQuantity());
+                } else {
+                    cartService.addToCart(userId, item.getProductId(), item.getQuantity());
+                }
+                added++;
+            } catch (BusinessException ex) {
+                // 商品下架或库存不足时跳过该商品，其它商品继续加入购物车
+                log.info("Skip rebuy item: orderId={}, productId={}, skuId={}, reason={}",
+                        orderId, item.getProductId(), item.getSkuId(), ex.getMessage());
+            }
+        }
+        if (added == 0) {
+            throw BusinessException.conflict("REBUY_UNAVAILABLE", "订单商品均已下架或库存不足");
+        }
+        return added;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteForUser(Long userId, Long orderId) {
+        Order order = orderMapper.findByUserIdAndId(userId, orderId);
+        if (order == null) {
+            throw BusinessException.notFound("订单不存在或无权访问");
+        }
+        int status = order.getStatus() == null ? -1 : order.getStatus();
+        if (status != OrderStatus.CANCELLED && status != OrderStatus.COMPLETED
+                && status != OrderStatus.REFUNDED) {
+            throw BusinessException.conflict("ORDER_STATUS_NOT_ALLOW_DELETE",
+                    "仅已完成、已取消或已退款订单可删除");
+        }
+        if (orderMapper.markDeleted(orderId, userId) != 1) {
+            throw BusinessException.conflict("ORDER_DELETED", "订单已删除");
+        }
     }
 
     @Override
     public OrderCreateView createFromCart(Long userId, CreateOrderRequest request) {
         Order existing = orderMapper.findByIdempotencyKey(userId, request.getIdempotencyKey());
         if (existing != null) {
-            return new OrderCreateView(existing.getId(), existing.getOrderNo());
+            return createView(existing);
         }
         try {
             OrderCreateView created = transactionTemplate.execute(
@@ -98,7 +206,7 @@ public class OrderServiceImpl implements OrderService {
             if (concurrent != null) {
                 log.info("Idempotent order recovered after concurrent conflict: orderId={}, userId={}",
                         concurrent.getId(), userId);
-                return new OrderCreateView(concurrent.getId(), concurrent.getOrderNo());
+                return createView(concurrent);
             }
             throw ex;
         }
@@ -107,10 +215,11 @@ public class OrderServiceImpl implements OrderService {
     private OrderCreateView doCreateFromCart(Long userId, CreateOrderRequest request) {
         Order existing = orderMapper.findByIdempotencyKey(userId, request.getIdempotencyKey());
         if (existing != null) {
-            return new OrderCreateView(existing.getId(), existing.getOrderNo());
+            return createView(existing);
         }
 
         List<CartItemView> carts = cartService.getCheckoutItems(userId, request.getCartIds());
+        Map<Long, Map<String, String>> skuSpecSnapshots = loadSkuSpecSnapshots(carts);
         BigDecimal total = BigDecimal.ZERO;
         List<OrderItem> orderItems = new ArrayList<>();
         for (CartItemView cart : carts) {
@@ -119,22 +228,48 @@ public class OrderServiceImpl implements OrderService {
                         (cart.getProductName() == null ? "所选商品" : cart.getProductName())
                                 + "：" + cart.getUnavailableReason());
             }
-            if (productMapper.decreaseStock(cart.getProductId(), cart.getQuantity()) != 1) {
+            if (cart.getSkuId() != null) {
+                if (productSkuMapper.decreaseStock(cart.getSkuId(), cart.getProductId(),
+                        cart.getQuantity()) != 1) {
+                    throw BusinessException.conflict("INSUFFICIENT_STOCK",
+                            (cart.getProductName() == null ? "商品" : cart.getProductName()) + "库存不足");
+                }
+            } else if (productMapper.decreaseStock(cart.getProductId(), cart.getQuantity()) != 1) {
                 throw BusinessException.conflict("INSUFFICIENT_STOCK",
                         (cart.getProductName() == null ? "商品" : cart.getProductName()) + "库存不足");
             }
             OrderItem item = new OrderItem();
             item.setProductId(cart.getProductId());
             item.setProductName(cart.getProductName());
+            item.setSkuId(cart.getSkuId());
+            if (cart.getSkuId() != null) {
+                item.setSkuCode(cart.getSkuCode());
+                item.setSkuName(buildSkuName(cart));
+                item.setSkuSpec(toJson(skuSpecSnapshots.get(cart.getSkuId())));
+                item.setSkuImage(cart.getImage());
+            }
             item.setPrice(cart.getPrice());
             item.setQuantity(cart.getQuantity());
             orderItems.add(item);
             total = total.add(cart.getPrice().multiply(BigDecimal.valueOf(cart.getQuantity())));
         }
 
+        BigDecimal discountAmount = BigDecimal.ZERO;
+        String couponNo = null;
+        CouponApplyView appliedCoupon = null;
+        if (request.getUserCouponId() != null) {
+            appliedCoupon = couponService.validateForOrder(userId, request.getUserCouponId(), carts);
+            discountAmount = appliedCoupon.getDiscountAmount();
+            couponNo = appliedCoupon.getCouponNo();
+        }
+        BigDecimal payableAmount = total.subtract(discountAmount).max(BigDecimal.ZERO);
+
         Order order = new Order();
         order.setUserId(userId);
-        order.setTotalAmount(total);
+        order.setGoodsAmount(total);
+        order.setDiscountAmount(discountAmount);
+        order.setCouponNo(couponNo);
+        order.setTotalAmount(payableAmount);
         order.setRecipientName(request.getRecipientName().trim());
         order.setRecipientPhone(request.getRecipientPhone().trim());
         order.setRecipientAddress(request.getRecipientAddress().trim());
@@ -144,18 +279,67 @@ public class OrderServiceImpl implements OrderService {
                 + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase());
         orderMapper.insert(order);
 
+        if (appliedCoupon != null) {
+            couponService.lockCouponForOrder(appliedCoupon.getUserCouponId(), order.getId(),
+                    discountAmount);
+        }
+
+        allocateItemDiscounts(orderItems, discountAmount, appliedCoupon);
         for (OrderItem item : orderItems) {
             item.setOrderId(order.getId());
             orderItemMapper.insert(item);
         }
         cartService.deletePurchasedItems(userId, request.getCartIds());
         log.info("Order created: orderId={}, userId={}, itemCount={}", order.getId(), userId, orderItems.size());
-        return new OrderCreateView(order.getId(), order.getOrderNo());
+        return createView(order);
+    }
+
+    /**
+     * 把优惠券分摊到订单明细。全场券按全部明细原价权重；范围券只分摊到适用商品。
+     * 先对不适用明细赋 0，再对适用明细做最大余数法，尾差自然落在排序靠前的适用明细。
+     */
+    private void allocateItemDiscounts(List<OrderItem> items, BigDecimal discountAmount,
+                                        CouponApplyView coupon) {
+        long discountCents = MoneyAllocator.cents(discountAmount);
+        if (discountCents == 0L) {
+            items.forEach(item -> item.setDiscountAmount(BigDecimal.ZERO));
+            return;
+        }
+        List<OrderItem> applicable = new ArrayList<>();
+        for (OrderItem item : items) {
+            boolean matches = coupon != null && coupon.getApplicableProductIds() != null
+                    && item.getProductId() != null
+                    && coupon.getApplicableProductIds().contains(item.getProductId());
+            if (matches) {
+                applicable.add(item);
+            } else {
+                item.setDiscountAmount(BigDecimal.ZERO);
+            }
+        }
+        if (applicable.isEmpty()) {
+            throw new IllegalStateException("优惠券有抵扣金额但没有可分摊明细");
+        }
+        List<Long> weights = new ArrayList<>();
+        for (OrderItem item : applicable) {
+            weights.add(MoneyAllocator.cents(item.getPrice()
+                    .multiply(BigDecimal.valueOf(item.getQuantity()))));
+        }
+        long[] allocated = MoneyAllocator.allocate(weights, discountCents);
+        for (int i = 0; i < applicable.size(); i++) {
+            applicable.get(i).setDiscountAmount(MoneyAllocator.yuan(allocated[i]));
+        }
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public OrderDetailView changeStatus(Long userId, boolean admin, Long orderId, String action) {
+        return changeStatus(userId, admin, orderId, action, null, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public OrderDetailView changeStatus(Long userId, boolean admin, Long orderId, String action,
+                                        String shippingCompany, String shippingNo) {
         Order order = admin ? orderMapper.findById(orderId) : orderMapper.findByUserIdAndId(userId, orderId);
         if (order == null) {
             throw BusinessException.notFound("订单不存在或无权操作");
@@ -171,14 +355,29 @@ public class OrderServiceImpl implements OrderService {
         }
         OrderStatus.Transition transition = OrderStatus.transitionFor(action, current, admin);
         int target = transition.getTargetStatus();
-        if (orderMapper.updateStatusIfCurrent(orderId, current, target) != 1) {
+        String transitionAction = transition.getAction();
+        if ("SHIP".equals(transitionAction)) {
+            if (shippingCompany == null || shippingCompany.trim().isEmpty()
+                    || shippingNo == null || shippingNo.trim().isEmpty()) {
+                throw BusinessException.badRequest("发货需要填写物流公司和运单号");
+            }
+            if (orderMapper.markShipped(orderId, current, target,
+                    shippingCompany.trim(), shippingNo.trim()) != 1) {
+                throw BusinessException.conflict("ORDER_STATUS_CHANGED", "订单状态已变化，请刷新后重试");
+            }
+        } else if ("CONFIRM".equals(transitionAction)) {
+            if (orderMapper.markCompleted(orderId, current, target) != 1) {
+                throw BusinessException.conflict("ORDER_STATUS_CHANGED", "订单状态已变化，请刷新后重试");
+            }
+        } else if (orderMapper.updateStatusIfCurrent(orderId, current, target) != 1) {
             throw BusinessException.conflict("ORDER_STATUS_CHANGED", "订单状态已变化，请刷新后重试");
         }
-        if ("CANCEL".equals(transition.getAction())) {
+        if ("CANCEL".equals(transitionAction)) {
             List<OrderItem> items = orderItemMapper.findByOrderId(orderId);
             for (OrderItem item : items) {
-                productMapper.increaseStock(item.getProductId(), item.getQuantity());
+                restoreStock(item);
             }
+            couponService.releaseForOrder(orderId);
             // 关闭该订单尚未完成的支付单，降低"取消后仍收到支付成功回调"的概率
             paymentMapper.closePendingByOrderId(orderId);
         }
@@ -186,7 +385,123 @@ public class OrderServiceImpl implements OrderService {
         return toDetail(updated);
     }
 
+    /** 取消/关单时按 SKU 或商品维度回补库存 */
+    private void restoreStock(OrderItem item) {
+        if (item.getSkuId() != null) {
+            productSkuMapper.increaseStock(item.getSkuId(), item.getQuantity());
+        } else {
+            productMapper.increaseStock(item.getProductId(), item.getQuantity());
+        }
+    }
+
+    private Map<Long, Map<String, String>> loadSkuSpecSnapshots(List<CartItemView> carts) {
+        List<Long> skuIds = carts.stream().map(CartItemView::getSkuId)
+                .filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        Map<Long, Map<String, String>> snapshots = new HashMap<>();
+        if (skuIds.isEmpty()) {
+            return snapshots;
+        }
+        for (ProductSkuSpec relation : productSkuMapper.findSkuSpecsBySkuIds(skuIds)) {
+            snapshots.computeIfAbsent(relation.getSkuId(), key -> new LinkedHashMap<>())
+                    .put(relation.getSpecName(), relation.getSpecValue());
+        }
+        return snapshots;
+    }
+
+    private String buildSkuName(CartItemView cart) {
+        String specText = cart.getSkuSpec() == null ? "" : cart.getSkuSpec().trim();
+        String name = specText.isEmpty() ? cart.getProductName() : cart.getProductName() + " " + specText;
+        if (name == null) {
+            return null;
+        }
+        return name.length() > SKU_NAME_MAX_LENGTH ? name.substring(0, SKU_NAME_MAX_LENGTH) : name;
+    }
+
+    private String toJson(Map<String, String> snapshot) {
+        if (snapshot == null || snapshot.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(snapshot);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("SKU 规格快照序列化失败", ex);
+        }
+    }
+
     private OrderDetailView toDetail(Order order) {
-        return OrderDetailView.from(order, orderItemMapper.findByOrderId(order.getId()));
+        return decorate(OrderDetailView.from(order, orderItemMapper.findByOrderId(order.getId())), order);
+    }
+
+    private List<OrderDetailView> toDetails(List<Order> orders) {
+        if (orders == null || orders.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
+        List<OrderItem> allItems = orderItemMapper.findByOrderIds(orderIds);
+        return orders.stream().map(order -> {
+            List<OrderItem> items = allItems.stream()
+                    .filter(item -> order.getId().equals(item.getOrderId()))
+                    .collect(Collectors.toList());
+            return decorate(OrderDetailView.from(order, items), order);
+        }).collect(Collectors.toList());
+    }
+
+    private OrderDetailView decorate(OrderDetailView view, Order order) {
+        if (view.getItems() != null) {
+            Map<Long, Integer> inflight = new HashMap<>();
+            for (Map<String, Object> row : refundItemMapper.sumInflightQuantitiesByOrderId(order.getId())) {
+                Object idValue = row.get("orderItemId");
+                Object qtyValue = row.get("quantity");
+                if (idValue != null) {
+                    Long itemId = ((Number) idValue).longValue();
+                    int quantity = qtyValue == null ? 0 : ((Number) qtyValue).intValue();
+                    inflight.put(itemId, quantity);
+                }
+            }
+            Map<Long, BigDecimal> inflightAmounts = new HashMap<>();
+            for (Map<String, Object> row : refundItemMapper.sumInflightAmountsByOrderId(order.getId())) {
+                Object idValue = row.get("orderItemId");
+                Object amountValue = row.get("amount");
+                if (idValue != null && amountValue != null) {
+                    inflightAmounts.put(((Number) idValue).longValue(),
+                            new BigDecimal(amountValue.toString()));
+                }
+            }
+            for (OrderItemView item : view.getItems()) {
+                int occupied = inflight.getOrDefault(item.getId(), 0);
+                BigDecimal occupiedAmount = inflightAmounts.getOrDefault(item.getId(), BigDecimal.ZERO);
+                item.setInflightQuantity(occupied);
+                int availableQuantity = Math.max(item.getRefundableQuantity() - occupied, 0);
+                item.setRefundableQuantity(availableQuantity);
+                item.setRefundableAmount(item.getRefundableAmount().subtract(occupiedAmount)
+                        .max(BigDecimal.ZERO));
+            }
+        }
+        Date expireTime = expireTimeOf(order);
+        view.setExpireTime(expireTime);
+        if (order.getStatus() != null && order.getStatus() == OrderStatus.PENDING_PAYMENT) {
+            long remaining = (expireTime.getTime() - System.currentTimeMillis()) / 1000;
+            view.setRemainingSeconds(Math.max(remaining, 0));
+            Payment payment = paymentMapper.findReusableByOrderId(order.getId());
+            view.setPayment(OrderPaymentView.from(payment));
+        } else {
+            view.setRemainingSeconds(0);
+            view.setPayment(OrderPaymentView.from(paymentMapper.findSuccessByOrderId(order.getId())));
+        }
+        return view;
+    }
+
+    private OrderCreateView createView(Order order) {
+        OrderCreateView view = new OrderCreateView(order.getId(), order.getOrderNo());
+        Date expireTime = expireTimeOf(order);
+        view.setExpireTime(expireTime);
+        long remaining = (expireTime.getTime() - System.currentTimeMillis()) / 1000;
+        view.setRemainingSeconds(Math.max(remaining, 0));
+        return view;
+    }
+
+    private Date expireTimeOf(Order order) {
+        Date createTime = order.getCreateTime() == null ? new Date() : order.getCreateTime();
+        return new Date(createTime.getTime() + timeoutMinutes * 60_000L);
     }
 }

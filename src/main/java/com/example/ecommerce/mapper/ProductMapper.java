@@ -4,6 +4,7 @@ import com.example.ecommerce.entity.Product;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 
@@ -12,9 +13,28 @@ public interface ProductMapper {
     Product findById(Long id);
     List<Product> findAll();
     List<Product> findByIds(@Param("ids") Collection<Long> ids);
+
+    /** 商品分页查询；status 为空时不过滤状态（管理端），keyword 同时匹配名称与描述 */
+    List<Product> findPage(@Param("keyword") String keyword,
+                           @Param("categoryId") Integer categoryId,
+                           @Param("status") Integer status,
+                           @Param("offset") int offset,
+                           @Param("limit") int limit);
+
+    long countPage(@Param("keyword") String keyword,
+                   @Param("categoryId") Integer categoryId,
+                   @Param("status") Integer status);
+
     void insert(Product product);
     void update(Product product);
     void delete(Long id);
+    int updateStatus(@Param("id") Long id, @Param("status") Integer status);
+
+    /** 多规格商品维护 SKU 后回写展示价格与汇总库存 */
+    int updateSkuAggregate(@Param("id") Long id,
+                           @Param("price") BigDecimal price,
+                           @Param("stock") int stock);
+
     int decreaseStock(@Param("productId") Long productId, @Param("quantity") int quantity);
     int increaseStock(@Param("productId") Long productId, @Param("quantity") int quantity);
 }
