@@ -1,0 +1,14 @@
+<svg width="640" height="160" viewBox="0 0 640 160" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="青屿商城">
+  <title>青屿商城</title>
+  <g transform="translate(24 24) scale(1.1667)">
+    <rect width="96" height="96" rx="24" fill="#145C4A"/>
+    <path d="M31 20C41 30 41 43 31 52C21 43 21 30 31 20Z" fill="#FBF7EF"/>
+    <path d="M31 44C41 53 41 66 31 76C21 66 21 53 31 44Z" fill="#FBF7EF"/>
+    <path d="M65 20C75 30 75 43 65 52C55 43 55 30 65 20Z" fill="#FBF7EF"/>
+    <path d="M65 44C75 53 75 66 65 76C55 66 55 53 65 44Z" fill="#FBF7EF"/>
+    <path d="M31 48C42 42 54 42 65 48C54 54 42 54 31 48Z" fill="#E8A33D"/>
+  </g>
+  <text x="168" y="82" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif" font-size="44" font-weight="700" fill="#145C4A">青屿商城</text>
+  <text x="170" y="116" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif" font-size="18" letter-spacing="1.5" fill="#5F6F66">自然好物 · 安心到家</text>
+  <text x="170" y="142" font-family="'Segoe UI',Arial,sans-serif" font-size="12" letter-spacing="3.2" fill="#9AA79F">HEAN MALL</text>
+</svg>

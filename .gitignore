@@ -6,6 +6,9 @@ target/
 logs/
 .DS_Store
 
+# 售后凭证等运行期上传文件
+uploads/
+
 # 支付密钥与本地配置
 *.pem
 *.key
