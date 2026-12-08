@@ -240,10 +240,17 @@
         }
         clearElement(mount);
 
-        const nav = createElement('nav', 'navbar navbar-expand-lg navbar-light bg-light border-bottom');
+        const nav = createElement('nav', 'navbar navbar-expand-xl navbar-light bg-light border-bottom');
         const container = createElement('div', 'container');
-        const brand = createElement('a', 'navbar-brand fw-semibold', '电商系统');
+        const brand = createElement('a', 'navbar-brand d-flex align-items-center gap-2 fw-semibold');
         brand.href = 'index.html';
+        const brandIcon = createElement('img', 'brand-mark');
+        brandIcon.src = 'brand/hean-icon.svg';
+        brandIcon.alt = '';
+        brandIcon.width = 32;
+        brandIcon.height = 32;
+        brand.appendChild(brandIcon);
+        brand.appendChild(createElement('span', null, '青屿商城'));
 
         const toggler = createElement('button', 'navbar-toggler');
         toggler.type = 'button';
@@ -561,6 +568,75 @@
                 + '-' + Math.random().toString(36).slice(2);
         }
         return 'checkout-' + Date.now().toString(36) + '-' + randomPart;
+    }
+
+    function applyResponsiveTableLabels() {
+        document.querySelectorAll('table.table').forEach(function (table) {
+            if (table.classList.contains('order-items-table')) {
+                return;
+            }
+            const headers = Array.prototype.map.call(
+                table.querySelectorAll('thead th'),
+                function (header) { return header.textContent.trim(); }
+            );
+            if (headers.length < 2) {
+                return;
+            }
+            table.classList.add('responsive-cards');
+            table.querySelectorAll('tbody tr').forEach(function (row) {
+                const cells = row.querySelectorAll('td');
+                if (cells.length < 2) {
+                    return;
+                }
+                Array.prototype.forEach.call(cells, function (cell, index) {
+                    const label = headers[index];
+                    if (label && !cell.dataset.label) {
+                        cell.dataset.label = label;
+                    }
+                });
+            });
+        });
+    }
+
+    let responsiveUiTimer = null;
+
+    function scheduleResponsiveUi() {
+        if (responsiveUiTimer) {
+            return;
+        }
+        responsiveUiTimer = window.setTimeout(function () {
+            responsiveUiTimer = null;
+            applyResponsiveTableLabels();
+        }, 80);
+    }
+
+    function initResponsiveUi() {
+        applyResponsiveTableLabels();
+        if (!window.MutationObserver) {
+            return;
+        }
+        new MutationObserver(scheduleResponsiveUi).observe(document.body, {
+            childList: true,
+            subtree: true
+        });
+    }
+
+    document.addEventListener('error', function (event) {
+        const target = event.target;
+        if (!target || target.tagName !== 'IMG' || target.dataset.fallbackApplied === 'true') {
+            return;
+        }
+        if (!target.closest('main')) {
+            return;
+        }
+        target.dataset.fallbackApplied = 'true';
+        target.src = basePath + 'images/product-placeholder.svg';
+    }, true);
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initResponsiveUi);
+    } else {
+        initResponsiveUi();
     }
 
     window.Shop = {

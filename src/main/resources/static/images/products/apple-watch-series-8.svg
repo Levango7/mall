@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400" role="img" aria-label="Apple Watch Series 8">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F8F0EA"/>
+      <stop offset="1" stop-color="#EEE0D5"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="400" fill="url(#bg)"/>
+  <circle cx="510" cy="70" r="130" fill="#8A5A3C" opacity="0.05"/>
+  <circle cx="80" cy="350" r="110" fill="#8A5A3C" opacity="0.05"/>
+  <g transform="translate(300 200)" fill="none" stroke="#8A5A3C" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="-44" y="-54" width="88" height="108" rx="26"/><path d="M-30 -54v-36h60v36"/><path d="M-30 54v36h60V54"/><circle cx="0" cy="0" r="6" fill="#8A5A3C" stroke="none"/>
+  </g>
+</svg>

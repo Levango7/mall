@@ -1,4 +1,4 @@
-# 电商系统（学习演示版）
+# 青屿商城（HEAN MALL）
 
 Spring Boot 2.7 + MyBatis + PostgreSQL + Flyway + 原生 HTML/Bootstrap 的单体电商演示项目。
 
@@ -18,6 +18,7 @@ Spring Boot 2.7 + MyBatis + PostgreSQL + Flyway + 原生 HTML/Bootstrap 的单�
 - 支付单、支付宝/微信/抖音 H5 支付接入、异步回调验签、服务端主动查单兜底、回调审计日志。
 - 退款单：支持按金额多次部分退款；买家申请、管理员审批/拒绝/查单、买家撤回；累计退满后回补库存。
 - 原生 HTML/Bootstrap 前端：商品搜索/分类、商品详情/SKU 选择、地址簿、领券中心、结算选券、订单分页与操作、商品与优惠券管理。
+- 前端依赖（Bootstrap 5.3、Axios）、青屿商城品牌资源与演示商品插画全部本地化，离线或受限网络下仍可正常展示。
 - PostgreSQL 持久化与 Flyway 版本化迁移。
 - 统一 API 响应和错误码。
 
