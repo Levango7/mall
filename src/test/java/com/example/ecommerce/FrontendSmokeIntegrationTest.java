@@ -83,7 +83,8 @@ class FrontendSmokeIntegrationTest {
                 "凭证（可选）")
                 .contains("await loadRefundDeadlines(data.items)",
                         "await loadRefundDeadlines([data])",
-                        "Number(order.refundMode) === 1");
+                        "Number(order.refundMode) === 1",
+                        "申请平台介入", "platform-intervention", "平台介入中");
         assertThat(getUtf8("/common.js")).contains("assetUrl");
     }
 
@@ -97,7 +98,8 @@ class FrontendSmokeIntegrationTest {
                 "没有符合筛选条件的售后单", "/audit-logs", "/attachments", "/order/detail/",
                 "renderDetail", "商品明细", "退货信息", "操作时间线",
                 "createActionSection", "submitAction", "'approve'", "'reject'", "'confirm-receipt'",
-                "'sync'", "/refund/' + encodeURIComponent", "同步渠道状态", "拒绝原因不能为空", "确认执行");
+                "'sync'", "/refund/' + encodeURIComponent", "同步渠道状态", "拒绝原因不能为空", "确认执行",
+                "platformIntervened", "平台介入");
         assertThat(getUtf8("/common.js")).contains("admin-refund.html", "售后工作台");
     }
 
@@ -109,7 +111,8 @@ class FrontendSmokeIntegrationTest {
 
         String order = getUtf8("/order.html");
         assertThat(order).contains("openReviewDialog", "canReviewItem", "已评价",
-                "评价内容", "提交评价", "'/review'");
+                "评价内容", "提交评价", "'/review'",
+                "查看物流", "/logistics/", "logistics-timeline");
 
         String favorites = getUtf8("/favorites.html");
         assertThat(favorites).contains("我的收藏", "/favorite/page", "取消收藏", "加入购物车");

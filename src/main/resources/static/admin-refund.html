@@ -298,6 +298,9 @@
                 statusCell.appendChild(Shop.el('span',
                     'status-badge status-' + statusClass(refund.status),
                     refund.statusText || '未知状态'));
+                if (refund.platformIntervened) {
+                    statusCell.appendChild(Shop.el('span', 'badge text-bg-warning ms-1', '平台介入'));
+                }
                 row.appendChild(statusCell);
                 row.appendChild(Shop.el('td', 'text-nowrap', Shop.formatDate(refund.applyTime)));
                 const actionCell = document.createElement('td');
@@ -360,10 +363,18 @@
                 const title = Shop.el('div', 'd-flex align-items-center gap-2');
                 title.appendChild(Shop.el('span', 'fw-semibold refund-no', detail.refundNo || '—'));
                 title.appendChild(statusBadge(detail.status, detail.statusText));
+                if (detail.platformIntervened) {
+                    title.appendChild(Shop.el('span', 'badge text-bg-warning', '平台介入'));
+                }
                 header.appendChild(title);
                 header.appendChild(Shop.el('span', 'text-muted small',
                     '申请于 ' + (Shop.formatDate(detail.applyTime) || '—')));
                 detailBody.appendChild(header);
+                if (detail.platformIntervened) {
+                    detailBody.appendChild(Shop.el('div', 'alert alert-warning py-2',
+                        '买家已申请平台介入：' + (detail.platformReason || '未填写原因')
+                        + (detail.platformTime ? '（' + Shop.formatDate(detail.platformTime) + '）' : '')));
+                }
 
                 const row = Shop.el('div', 'row g-3');
                 row.appendChild(createInfoCard('基础信息', 'col-12 col-xl-6', [
@@ -378,7 +389,9 @@
                     ['退款渠道', detail.provider],
                     ['渠道退款单号', detail.channelRefundNo],
                     ['申请原因', detail.reason, true],
-                    ['审核备注', detail.auditRemark, true]
+                    ['审核备注', detail.auditRemark, true],
+                    ['平台介入', detail.platformIntervened ? (detail.platformReason || '已申请') : '否', true],
+                    ['平台介入时间', Shop.formatDate(detail.platformTime)]
                 ]));
                 row.appendChild(createInfoCard('金额信息', 'col-12 col-xl-6', [
                     ['支付金额', formatMoney(detail.paymentAmount)],

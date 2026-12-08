@@ -472,6 +472,11 @@
                         parts.push('完成时间：' + Shop.formatDate(refund.finishTime));
                     }
                     item.appendChild(Shop.el('div', 'text-muted small mt-1', parts.join('　')));
+                    if (refund.platformIntervened) {
+                        item.appendChild(Shop.el('div', 'platform-intervention-note mt-1',
+                            '平台介入中：' + (refund.platformReason || '买家已申请平台介入')
+                            + (refund.platformTime ? '（' + Shop.formatDate(refund.platformTime) + '）' : '')));
+                    }
 
                     const status = statusForRefund(refund);
                     const actions = Shop.el('div', 'order-actions mt-2');
@@ -506,6 +511,13 @@
                     if (status === 1 && isAdmin) {
                         actions.appendChild(createRefundButton('查询渠道结果', 'btn-outline-primary', function () {
                             syncRefund(refund);
+                        }));
+                        hasActions = true;
+                    }
+                    if (!isAdmin && !refund.platformIntervened
+                            && [0, 4, 6, 7].indexOf(status) >= 0) {
+                        actions.appendChild(createRefundButton('申请平台介入', 'btn-outline-warning', function () {
+                            requestPlatformIntervention(refund);
                         }));
                         hasActions = true;
                     }
@@ -681,6 +693,12 @@
                 }
                 if (!isAdmin && status === 2) {
                     actions.appendChild(createActionButton(order, 'CONFIRM', '确认收货', 'btn-success'));
+                }
+                if (!isAdmin && [2, 3].indexOf(status) >= 0 && order.shippingNo) {
+                    const logisticsButton = createRefundButton('查看物流', 'btn-outline-info', function () {
+                        openLogisticsDialog(order, logisticsButton);
+                    });
+                    actions.appendChild(logisticsButton);
                 }
                 if (!isAdmin && status >= 1) {
                     actions.appendChild(createRebuyButton(order));
@@ -1156,6 +1174,94 @@
                     });
                     (inputs[fields[0].name] || confirm).focus();
                 });
+            }
+
+            function openInfoDialog(title, contentNode) {
+                const backdrop = Shop.el('div', 'form-dialog-backdrop');
+                const dialog = Shop.el('div', 'form-dialog');
+                dialog.setAttribute('role', 'dialog');
+                dialog.setAttribute('aria-modal', 'true');
+                dialog.setAttribute('aria-label', title);
+                dialog.appendChild(Shop.el('h2', 'h5 mb-3', title));
+                dialog.appendChild(contentNode);
+
+                const actions = Shop.el('div', 'd-flex justify-content-end gap-2');
+                const closeButton = Shop.el('button', 'btn btn-primary', '关闭');
+                closeButton.type = 'button';
+                actions.appendChild(closeButton);
+                dialog.appendChild(actions);
+                backdrop.appendChild(dialog);
+                document.body.appendChild(backdrop);
+
+                function close() {
+                    document.removeEventListener('keydown', onKey);
+                    backdrop.remove();
+                }
+                function onKey(event) {
+                    if (event.key === 'Escape') {
+                        close();
+                    }
+                }
+                closeButton.addEventListener('click', close);
+                backdrop.addEventListener('click', function (event) {
+                    if (event.target === backdrop) {
+                        close();
+                    }
+                });
+                document.addEventListener('keydown', onKey);
+                closeButton.focus();
+            }
+
+            async function openLogisticsDialog(order, button) {
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(button, true, '加载中...');
+                try {
+                    const data = await Shop.api('/logistics/' + encodeURIComponent(order.id));
+                    Shop.setBusy(button, false);
+                    showLogisticsDialog(data);
+                } catch (error) {
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            function showLogisticsDialog(data) {
+                const content = Shop.el('div');
+                const meta = Shop.el('div', 'logistics-meta');
+                function addMeta(label, value) {
+                    const item = Shop.el('div', 'logistics-meta-item');
+                    item.appendChild(Shop.el('span', 'logistics-meta-label', label));
+                    item.appendChild(Shop.el('span', 'logistics-meta-value', value || '-'));
+                    meta.appendChild(item);
+                }
+                addMeta('物流公司', data.shippingCompany);
+                addMeta('运单号', data.shippingNo);
+                addMeta('发货时间', data.shipTime ? Shop.formatDate(data.shipTime) : '-');
+                addMeta('当前状态', data.currentStatus || '-');
+                content.appendChild(meta);
+
+                const timeline = Shop.el('div', 'logistics-timeline');
+                const traces = Array.isArray(data.traces) ? data.traces.slice().reverse() : [];
+                if (traces.length === 0) {
+                    timeline.appendChild(Shop.el('div', 'text-muted small', '暂无物流轨迹'));
+                }
+                traces.forEach(function (trace, index) {
+                    const item = Shop.el('div', index === 0 ? 'logistics-trace latest' : 'logistics-trace');
+                    item.appendChild(Shop.el('span', 'logistics-trace-dot'));
+                    const body = Shop.el('div', 'logistics-trace-body');
+                    body.appendChild(Shop.el('div', 'fw-semibold', trace.status || '物流更新'));
+                    body.appendChild(Shop.el('div', 'text-muted small',
+                        trace.time ? Shop.formatDate(trace.time) : ''));
+                    body.appendChild(Shop.el('div', 'small mt-1', trace.description || ''));
+                    item.appendChild(body);
+                    timeline.appendChild(item);
+                });
+                content.appendChild(timeline);
+                openInfoDialog('物流轨迹', content);
             }
 
             async function editOrderAddress(order, button) {
@@ -1845,6 +1951,26 @@
                 runRefundAction(null, '', '退款申请已撤回', function () {
                     return Shop.api('/refund/' + encodeURIComponent(refund.refundNo) + '/cancel', {
                         method: 'POST'
+                    });
+                });
+            }
+
+            async function requestPlatformIntervention(refund) {
+                const values = await openFormDialog('申请平台介入', [
+                    {
+                        name: 'reason', label: '介入原因', type: 'textarea', rows: 3,
+                        maxlength: 200, placeholder: '请说明与商家协商的情况和希望平台处理的诉求'
+                    }
+                ], '提交申请');
+                if (!values) {
+                    return;
+                }
+                Shop.clearMessages('#pageMessage');
+                runRefundAction(null, '', '平台介入申请已提交', function () {
+                    return Shop.api('/refund/' + encodeURIComponent(refund.refundNo)
+                        + '/platform-intervention', {
+                        method: 'POST',
+                        data: { reason: values.reason }
                     });
                 });
             }

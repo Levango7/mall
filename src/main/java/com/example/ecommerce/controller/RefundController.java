@@ -11,6 +11,7 @@ import com.example.ecommerce.dto.RefundQuoteView;
 import com.example.ecommerce.dto.RefundReturnShipRequest;
 import com.example.ecommerce.dto.RefundableOrderView;
 import com.example.ecommerce.dto.RefundView;
+import com.example.ecommerce.dto.PlatformInterventionRequest;
 import com.example.ecommerce.entity.User;
 import com.example.ecommerce.service.RefundAttachmentService;
 import com.example.ecommerce.service.RefundService;
@@ -105,6 +106,15 @@ public class RefundController {
     public ApiResponse<RefundView> cancel(@PathVariable String refundNo, HttpSession session) {
         User user = CurrentUser.get(session);
         return ApiResponse.success(refundService.cancel(user.getId(), refundNo));
+    }
+
+    @PostMapping("/{refundNo}/platform-intervention")
+    public ApiResponse<RefundView> platformIntervention(@PathVariable String refundNo,
+                                                        @Valid @RequestBody PlatformInterventionRequest request,
+                                                        HttpSession session) {
+        User user = CurrentUser.get(session);
+        return ApiResponse.success(refundService.requestPlatformIntervention(
+                user.getId(), refundNo, request.getReason()));
     }
 
     @GetMapping("/list")

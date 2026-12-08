@@ -963,3 +963,89 @@ body {
     color: var(--shop-muted);
     text-align: center;
 }
+
+/* 物流轨迹 */
+.logistics-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem;
+    margin-bottom: 1rem;
+    border-radius: 10px;
+    background: #f8f9fa;
+}
+
+.logistics-meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.logistics-meta-label {
+    color: var(--shop-muted);
+    font-size: 0.78rem;
+}
+
+.logistics-meta-value {
+    overflow-wrap: anywhere;
+    font-size: 0.9rem;
+}
+
+.logistics-timeline {
+    position: relative;
+    max-height: 340px;
+    padding-left: 1.1rem;
+    overflow-y: auto;
+}
+
+.logistics-timeline::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 5px;
+    width: 2px;
+    background: var(--shop-border);
+}
+
+.logistics-trace {
+    position: relative;
+    display: flex;
+    padding: 0.35rem 0 0.85rem;
+}
+
+.logistics-trace-dot {
+    position: absolute;
+    top: 0.45rem;
+    left: -1.1rem;
+    width: 10px;
+    height: 10px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #ced4da;
+}
+
+.logistics-trace.latest .logistics-trace-dot {
+    background: #0d6efd;
+    box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15);
+}
+
+.logistics-trace-body {
+    min-width: 0;
+}
+
+.platform-intervention-note {
+    display: inline-block;
+    padding: 0.25rem 0.5rem;
+    border-radius: 6px;
+    background: #fff3cd;
+    color: #856404;
+    font-size: 0.8rem;
+}
+
+@media (max-width: 575.98px) {
+    .logistics-meta {
+        grid-template-columns: 1fr;
+    }
+}

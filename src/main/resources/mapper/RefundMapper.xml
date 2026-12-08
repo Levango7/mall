@@ -23,6 +23,9 @@
         <result column="return_receive_time" property="returnReceiveTime"/>
         <result column="reason" property="reason"/>
         <result column="audit_remark" property="auditRemark"/>
+        <result column="platform_intervened" property="platformIntervened"/>
+        <result column="platform_reason" property="platformReason"/>
+        <result column="platform_time" property="platformTime"/>
         <result column="channel_trade_no" property="channelTradeNo"/>
         <result column="channel_refund_no" property="channelRefundNo"/>
         <result column="apply_time" property="applyTime"/>
@@ -35,7 +38,8 @@
         id, refund_no, payment_id, payment_no, order_id, user_id, provider, amount, status,
         refund_type, itemized, stock_restored, return_recipient_name, return_phone, return_address,
         return_shipping_company, return_shipping_no, return_ship_time, return_receive_time,
-        reason, audit_remark, channel_trade_no, channel_refund_no, apply_time, finish_time,
+        reason, audit_remark, platform_intervened, platform_reason, platform_time,
+        channel_trade_no, channel_refund_no, apply_time, finish_time,
         create_time, update_time
     </sql>
 
@@ -157,5 +161,12 @@
         UPDATE refund
         SET status = 5, finish_time = CURRENT_TIMESTAMP, update_time = CURRENT_TIMESTAMP
         WHERE refund_no = #{refundNo} AND status = 0
+    </update>
+
+    <update id="markPlatformIntervened">
+        UPDATE refund
+        SET platform_intervened = TRUE, platform_reason = #{reason},
+            platform_time = CURRENT_TIMESTAMP, update_time = CURRENT_TIMESTAMP
+        WHERE refund_no = #{refundNo} AND platform_intervened = FALSE
     </update>
 </mapper>

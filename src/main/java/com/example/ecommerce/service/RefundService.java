@@ -41,6 +41,9 @@ public interface RefundService {
     /** 买家撤回待审批的退款申请 */
     RefundView cancel(Long userId, String refundNo);
 
+    /** 买家申请平台介入售后争议 */
+    RefundView requestPlatformIntervention(Long userId, String refundNo, String reason);
+
     List<RefundView> list(Long userId, boolean admin);
 
     RefundView detail(Long userId, boolean admin, String refundNo);

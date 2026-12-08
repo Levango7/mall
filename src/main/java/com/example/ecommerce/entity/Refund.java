@@ -26,6 +26,9 @@ public class Refund implements Serializable {
     private Date returnReceiveTime;
     private String reason;
     private String auditRemark;
+    private Boolean platformIntervened;
+    private String platformReason;
+    private Date platformTime;
     private String channelTradeNo;
     private String channelRefundNo;
     private Date applyTime;
@@ -86,6 +89,13 @@ public class Refund implements Serializable {
 
     public String getAuditRemark() { return auditRemark; }
     public void setAuditRemark(String auditRemark) { this.auditRemark = auditRemark; }
+
+    public Boolean getPlatformIntervened() { return platformIntervened; }
+    public void setPlatformIntervened(Boolean platformIntervened) { this.platformIntervened = platformIntervened; }
+    public String getPlatformReason() { return platformReason; }
+    public void setPlatformReason(String platformReason) { this.platformReason = platformReason; }
+    public Date getPlatformTime() { return platformTime; }
+    public void setPlatformTime(Date platformTime) { this.platformTime = platformTime; }
 
     public String getChannelTradeNo() { return channelTradeNo; }
     public void setChannelTradeNo(String channelTradeNo) { this.channelTradeNo = channelTradeNo; }

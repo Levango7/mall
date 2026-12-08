@@ -547,6 +547,38 @@ public class RefundServiceImpl implements RefundService {
     }
 
     @Override
+    public RefundView requestPlatformIntervention(Long userId, String refundNo, String reason) {
+        String value = reason == null ? "" : reason.trim();
+        if (value.isEmpty()) {
+            throw BusinessException.badRequest("请填写申请平台介入的原因");
+        }
+        if (value.length() > 200) {
+            throw BusinessException.badRequest("原因不能超过 200 个字符");
+        }
+        transactionTemplate.executeWithoutResult(status -> {
+            Refund locked = refundMapper.findByRefundNoForUpdate(refundNo);
+            if (locked == null || !locked.getUserId().equals(userId)) {
+                throw BusinessException.notFound("退款单不存在或无权访问");
+            }
+            int current = locked.getStatus() == null ? -1 : locked.getStatus();
+            if (current != RefundStatus.PENDING_AUDIT && current != RefundStatus.REJECTED
+                    && current != RefundStatus.WAITING_RETURN && current != RefundStatus.WAITING_RECEIPT) {
+                throw BusinessException.conflict("PLATFORM_NOT_ALLOWED",
+                        "当前售后状态不可申请平台介入");
+            }
+            if (Boolean.TRUE.equals(locked.getPlatformIntervened())) {
+                throw BusinessException.conflict("PLATFORM_INTERVENED",
+                        "已申请平台介入，请等待平台处理");
+            }
+            if (refundMapper.markPlatformIntervened(refundNo, value) != 1) {
+                throw BusinessException.conflict("REFUND_STATUS_CHANGED",
+                        "退款单状态已变化，请刷新后重试");
+            }
+        });
+        return detailOf(refundNo);
+    }
+
+    @Override
     public List<RefundView> list(Long userId, boolean admin) {
         List<Refund> refunds = admin ? refundMapper.findAll() : refundMapper.findByUserId(userId);
         return refunds.stream().map(refund -> toView(refund, admin)).collect(Collectors.toList());

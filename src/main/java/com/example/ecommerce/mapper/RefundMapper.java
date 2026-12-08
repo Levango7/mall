@@ -45,6 +45,9 @@ public interface RefundMapper {
 
     int markCancelledIfPending(@Param("refundNo") String refundNo);
 
+    int markPlatformIntervened(@Param("refundNo") String refundNo,
+                               @Param("reason") String reason);
+
     int markWaitingReturnIfPending(@Param("refundNo") String refundNo,
                                   @Param("auditRemark") String auditRemark,
                                   @Param("recipientName") String recipientName,

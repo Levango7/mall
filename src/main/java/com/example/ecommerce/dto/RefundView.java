@@ -36,6 +36,9 @@ public class RefundView {
     private String provider;
     private String reason;
     private String auditRemark;
+    private boolean platformIntervened;
+    private String platformReason;
+    private Date platformTime;
     private String channelRefundNo;
     private Date applyTime;
     private Date finishTime;
@@ -68,6 +71,9 @@ public class RefundView {
         view.provider = refund.getProvider();
         view.reason = refund.getReason();
         view.auditRemark = refund.getAuditRemark();
+        view.platformIntervened = Boolean.TRUE.equals(refund.getPlatformIntervened());
+        view.platformReason = refund.getPlatformReason();
+        view.platformTime = refund.getPlatformTime();
         view.channelRefundNo = refund.getChannelRefundNo();
         view.applyTime = refund.getApplyTime();
         view.finishTime = refund.getFinishTime();
@@ -102,6 +108,9 @@ public class RefundView {
     public String getProvider() { return provider; }
     public String getReason() { return reason; }
     public String getAuditRemark() { return auditRemark; }
+    public boolean isPlatformIntervened() { return platformIntervened; }
+    public String getPlatformReason() { return platformReason; }
+    public Date getPlatformTime() { return platformTime; }
     public String getChannelRefundNo() { return channelRefundNo; }
     public Date getApplyTime() { return applyTime; }
     public Date getFinishTime() { return finishTime; }
