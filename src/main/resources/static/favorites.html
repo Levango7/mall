@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>收藏夹 - 青屿商城</title>
+    <link rel="icon" type="image/svg+xml" href="brand/hean-favicon.svg">
+    <link rel="apple-touch-icon" href="brand/hean-icon-192.png">
+    <link rel="stylesheet" href="vendor/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="vendor/bootstrap.bundle.min.js"></script>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">我的收藏</h1>
+                <p class="text-muted mb-0">收藏心仪商品，随时回来查看价格与库存。</p>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="index.html">继续逛逛</a>
+        </div>
+        <div id="pageMessage"></div>
+        <div id="favoriteList" class="row g-4">
+            <div class="col-12">
+                <div class="loading-state">正在加载收藏夹...</div>
+            </div>
+        </div>
+        <div id="favoritePager" class="order-pager mt-3" hidden></div>
+    </main>
+
+    <script src="vendor/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const PAGE_SIZE = 12;
+            const favoriteList = document.getElementById('favoriteList');
+            const favoritePager = document.getElementById('favoritePager');
+
+            let currentPage = 1;
+            let pageInfo = null;
+            let actionPending = false;
+
+            Shop.requireUser('favorites').then(function () {
+                loadPage();
+            }).catch(function (error) {
+                if (error.status !== 401 && !error.redirected) {
+                    Shop.reportError(error, '#pageMessage');
+                    renderEmpty('收藏夹加载失败，请稍后刷新重试');
+                }
+            });
+
+            function renderEmpty(message) {
+                Shop.clear(favoriteList);
+                const col = Shop.el('div', 'col-12');
+                const state = Shop.el('div', 'empty-state');
+                state.appendChild(Shop.el('p', 'mb-3', message));
+                const link = Shop.el('a', 'btn btn-primary btn-sm', '去挑选商品');
+                link.href = 'index.html';
+                state.appendChild(link);
+                col.appendChild(state);
+                favoriteList.appendChild(col);
+                favoritePager.hidden = true;
+            }
+
+            function createCard(item) {
+                const col = Shop.el('div', 'col-12 col-md-6 col-lg-4');
+                const card = Shop.el('div', 'card product-card h-100');
+
+                const mediaLink = Shop.el('a', 'product-media-link');
+                mediaLink.href = 'product-detail.html?id=' + encodeURIComponent(item.productId);
+                mediaLink.appendChild(Shop.createImageFrame(item.image, item.name, 'product-media'));
+                card.appendChild(mediaLink);
+
+                const body = Shop.el('div', 'card-body');
+                const titleLink = Shop.el('a', 'card-title-link h5 mb-2 d-block', item.name || '未命名商品');
+                titleLink.href = 'product-detail.html?id=' + encodeURIComponent(item.productId);
+                body.appendChild(titleLink);
+                body.appendChild(Shop.el('p', 'product-description text-muted small mb-2',
+                    item.description || '暂无商品描述'));
+                body.appendChild(Shop.el('div', 'product-detail-price mb-2', Shop.money(item.price)));
+
+                const statusParts = [];
+                if (Number(item.status) !== 1) {
+                    statusParts.push('商品已下架');
+                } else if (Number(item.stock) <= 0) {
+                    statusParts.push('暂时缺货');
+                } else {
+                    statusParts.push('库存 ' + Number(item.stock) + ' 件');
+                }
+                if (item.hasSku === true) {
+                    statusParts.push('多规格商品');
+                }
+                body.appendChild(Shop.el('p', 'text-muted small mb-3', statusParts.join(' · ')));
+                if (item.createTime) {
+                    body.appendChild(Shop.el('p', 'text-muted small mb-3',
+                        '收藏于 ' + Shop.formatDate(item.createTime)));
+                }
+
+                const actions = Shop.el('div', 'd-flex flex-wrap gap-2 mt-auto');
+                const detailLink = Shop.el('a', 'btn btn-outline-secondary btn-sm', '查看详情');
+                detailLink.href = 'product-detail.html?id=' + encodeURIComponent(item.productId);
+                actions.appendChild(detailLink);
+
+                if (Number(item.status) === 1 && Number(item.stock) > 0) {
+                    if (item.hasSku === true) {
+                        const skuLink = Shop.el('a', 'btn btn-outline-primary btn-sm', '选择规格');
+                        skuLink.href = 'product-detail.html?id=' + encodeURIComponent(item.productId);
+                        actions.appendChild(skuLink);
+                    } else {
+                        const cartButton = Shop.el('button', 'btn btn-primary btn-sm', '加入购物车');
+                        cartButton.type = 'button';
+                        cartButton.addEventListener('click', function () {
+                            addToCart(item, cartButton);
+                        });
+                        actions.appendChild(cartButton);
+                    }
+                }
+
+                const removeButton = Shop.el('button', 'btn btn-outline-danger btn-sm', '取消收藏');
+                removeButton.type = 'button';
+                removeButton.addEventListener('click', function () {
+                    removeFavorite(item, removeButton);
+                });
+                actions.appendChild(removeButton);
+
+                body.appendChild(actions);
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            function renderPage(items) {
+                Shop.clear(favoriteList);
+                if (!Array.isArray(items) || items.length === 0) {
+                    renderEmpty('收藏夹还是空的，去挑选几件心仪的商品吧。');
+                    return;
+                }
+                const fragment = document.createDocumentFragment();
+                items.forEach(function (item) {
+                    fragment.appendChild(createCard(item));
+                });
+                favoriteList.appendChild(fragment);
+                renderPager();
+            }
+
+            function renderPager() {
+                Shop.clear(favoritePager);
+                if (!pageInfo || Number(pageInfo.totalPages) <= 1) {
+                    favoritePager.hidden = true;
+                    return;
+                }
+                favoritePager.hidden = false;
+                const page = Number(pageInfo.page) || 1;
+                const totalPages = Number(pageInfo.totalPages) || 1;
+                favoritePager.appendChild(Shop.el('span', 'order-pager-text',
+                    '第 ' + page + ' / ' + totalPages + ' 页，共 ' + pageInfo.total + ' 件收藏'));
+                const actions = Shop.el('div', 'order-pager-actions');
+                const previous = Shop.el('button', 'btn btn-outline-secondary btn-sm', '上一页');
+                previous.type = 'button';
+                previous.disabled = page <= 1;
+                previous.addEventListener('click', function () {
+                    if (page > 1) {
+                        currentPage = page - 1;
+                        loadPage();
+                    }
+                });
+                const next = Shop.el('button', 'btn btn-outline-secondary btn-sm', '下一页');
+                next.type = 'button';
+                next.disabled = page >= totalPages;
+                next.addEventListener('click', function () {
+                    if (page < totalPages) {
+                        currentPage = page + 1;
+                        loadPage();
+                    }
+                });
+                actions.appendChild(previous);
+                actions.appendChild(next);
+                favoritePager.appendChild(actions);
+            }
+
+            async function loadPage() {
+                Shop.clear(favoriteList);
+                const loadingCol = Shop.el('div', 'col-12');
+                loadingCol.appendChild(Shop.el('div', 'loading-state', '正在加载收藏夹...'));
+                favoriteList.appendChild(loadingCol);
+                try {
+                    const data = await Shop.api('/favorite/page', {
+                        params: { page: currentPage, size: PAGE_SIZE }
+                    });
+                    if (!data || !Array.isArray(data.items)) {
+                        throw new Error('收藏夹响应格式不正确');
+                    }
+                    if (Number(data.totalPages) > 0 && Number(data.page) > Number(data.totalPages)) {
+                        currentPage = Number(data.totalPages);
+                        await loadPage();
+                        return;
+                    }
+                    pageInfo = data;
+                    currentPage = Number(data.page) || 1;
+                    renderPage(data.items);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                        renderEmpty('收藏夹加载失败，请稍后重试');
+                    }
+                }
+            }
+
+            async function addToCart(item, button) {
+                if (actionPending) {
+                    return;
+                }
+                actionPending = true;
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(button, true, '正在加入...');
+                try {
+                    await Shop.api('/cart/add', {
+                        method: 'POST',
+                        params: { productId: item.productId, quantity: 1 }
+                    });
+                    Shop.showMessage('已加入购物车', 'success');
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    actionPending = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                }
+            }
+
+            async function removeFavorite(item, button) {
+                if (actionPending) {
+                    return;
+                }
+                actionPending = true;
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(button, true, '正在取消...');
+                try {
+                    await Shop.api('/favorite/' + encodeURIComponent(item.productId), { method: 'DELETE' });
+                    Shop.showMessage('已取消收藏', 'success');
+                    await loadPage();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    actionPending = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                }
+            }
+        })();
+    </script>
+</body>
+</html>

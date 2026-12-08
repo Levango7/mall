@@ -272,6 +272,7 @@
         ];
         if (user) {
             links.push({ key: 'address', href: 'address.html', text: '地址簿' });
+            links.push({ key: 'favorites', href: 'favorites.html', text: '收藏夹' });
         }
         if (user && Number(user.role) === 1) {
             links.push({ key: 'admin-product', href: 'admin-product.html', text: '商品管理' });

@@ -25,6 +25,9 @@ public class OrderItemView {
     private BigDecimal refundableAmount;
     /** 当前在途售后占用数量；不等于已成功退款数量 */
     private Integer inflightQuantity;
+    /** 当前买家是否已对该明细提交评价 */
+    private Boolean reviewed;
+    private Long reviewId;
 
     public static OrderItemView from(OrderItem item) {
         OrderItemView view = new OrderItemView();
@@ -47,6 +50,8 @@ public class OrderItemView {
         view.refundableQuantity = Math.max(item.getQuantity() - view.refundedQuantity, 0);
         view.refundableAmount = view.netAmount.subtract(view.refundedAmount).max(BigDecimal.ZERO);
         view.inflightQuantity = 0;
+        view.reviewed = false;
+        view.reviewId = null;
         return view;
     }
 
@@ -78,4 +83,8 @@ public class OrderItemView {
     public void setRefundableAmount(BigDecimal refundableAmount) {
         this.refundableAmount = refundableAmount;
     }
+    public Boolean getReviewed() { return reviewed; }
+    public void setReviewed(Boolean reviewed) { this.reviewed = reviewed; }
+    public Long getReviewId() { return reviewId; }
+    public void setReviewId(Long reviewId) { this.reviewId = reviewId; }
 }

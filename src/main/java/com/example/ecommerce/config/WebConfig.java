@@ -90,6 +90,7 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/product/page",
                         "/api/product/detail/**",
                         "/api/product/*/skus",
+                        "/api/review/product/*",
                         "/api/category/list",
                         "/api/payment/channels",
                         "/api/payment/notify",

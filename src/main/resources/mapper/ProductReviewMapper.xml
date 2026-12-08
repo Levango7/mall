@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.ProductReviewMapper">
+    <resultMap id="reviewMap" type="com.example.ecommerce.entity.ProductReview">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="order_id" property="orderId"/>
+        <result column="order_item_id" property="orderItemId"/>
+        <result column="product_id" property="productId"/>
+        <result column="rating" property="rating"/>
+        <result column="content" property="content"/>
+        <result column="anonymous" property="anonymous"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
+    <resultMap id="reviewViewMap" type="com.example.ecommerce.dto.ProductReviewView">
+        <id column="id" property="id"/>
+        <result column="order_item_id" property="orderItemId"/>
+        <result column="product_id" property="productId"/>
+        <result column="rating" property="rating"/>
+        <result column="content" property="content"/>
+        <result column="anonymous" property="anonymous"/>
+        <result column="display_name" property="displayName"/>
+        <result column="sku_name" property="skuName"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <sql id="reviewColumns">
+        id, user_id, order_id, order_item_id, product_id, rating, content,
+        anonymous, status, create_time, update_time
+    </sql>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.ProductReview"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO product_review (user_id, order_id, order_item_id, product_id, rating, content,
+                                    anonymous, status, create_time, update_time)
+        VALUES (#{userId}, #{orderId}, #{orderItemId}, #{productId}, #{rating}, #{content},
+                COALESCE(#{anonymous}, FALSE), COALESCE(#{status}, 1),
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    </insert>
+
+    <select id="findById" resultMap="reviewMap">
+        SELECT <include refid="reviewColumns"/> FROM product_review WHERE id = #{id}
+    </select>
+
+    <select id="findByOrderItemIdAndUserId" resultMap="reviewMap">
+        SELECT <include refid="reviewColumns"/> FROM product_review
+        WHERE order_item_id = #{orderItemId} AND user_id = #{userId}
+    </select>
+
+    <select id="findByOrderItemIdsAndUserId" resultMap="reviewMap">
+        SELECT <include refid="reviewColumns"/> FROM product_review
+        WHERE user_id = #{userId} AND order_item_id IN
+        <foreach collection="orderItemIds" item="orderItemId" open="(" separator="," close=")">
+            #{orderItemId}
+        </foreach>
+    </select>
+
+    <select id="findPageByProductId" resultMap="reviewViewMap">
+        SELECT r.id, r.order_item_id, r.product_id, r.rating, r.content, r.anonymous,
+               CASE WHEN r.anonymous THEN '匿名用户'
+                    ELSE LEFT(u.username, 1) || '***' END AS display_name,
+               oi.sku_name AS sku_name,
+               r.create_time
+        FROM product_review r
+        JOIN "user" u ON u.id = r.user_id
+        LEFT JOIN order_item oi ON oi.id = r.order_item_id
+        WHERE r.product_id = #{productId} AND r.status = 1
+        ORDER BY r.create_time DESC, r.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countByProductId" resultType="long">
+        SELECT COUNT(*) FROM product_review
+        WHERE product_id = #{productId} AND status = 1
+    </select>
+
+    <select id="averageRatingByProductId" resultType="java.math.BigDecimal">
+        SELECT COALESCE(ROUND(AVG(rating)::numeric, 1), 0)
+        FROM product_review
+        WHERE product_id = #{productId} AND status = 1
+    </select>
+</mapper>

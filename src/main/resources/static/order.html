@@ -205,7 +205,22 @@
                 } else {
                     items.forEach(function (item) {
                         const row = document.createElement('tr');
-                        row.appendChild(Shop.el('td', 'order-item-name', item.productName || '商品快照缺失'));
+                        const nameCell = Shop.el('td', 'order-item-name');
+                        nameCell.appendChild(Shop.el('div', null, item.productName || '商品快照缺失'));
+                        if (item.skuName) {
+                            nameCell.appendChild(Shop.el('div', 'text-muted small', item.skuName));
+                        }
+                        if (canReviewItem(order, item)) {
+                            const reviewButton = Shop.el('button', 'btn btn-sm btn-outline-primary mt-1', '评价');
+                            reviewButton.type = 'button';
+                            reviewButton.addEventListener('click', function () {
+                                openReviewDialog(order, item, reviewButton);
+                            });
+                            nameCell.appendChild(reviewButton);
+                        } else if (item.reviewed === true) {
+                            nameCell.appendChild(Shop.el('span', 'badge text-bg-light border mt-1 ms-1', '已评价'));
+                        }
+                        row.appendChild(nameCell);
                         const priceCell = Shop.el('td', 'text-nowrap', Shop.money(item.price));
                         priceCell.dataset.label = '单价';
                         row.appendChild(priceCell);
@@ -238,6 +253,18 @@
                 table.appendChild(tbody);
                 responsive.appendChild(table);
                 return responsive;
+            }
+
+            function canReviewItem(order, item) {
+                if (!currentUser || Number(currentUser.role) === 1) {
+                    return false;
+                }
+                if (Number(order.status) !== 3 || item.reviewed === true) {
+                    return false;
+                }
+                const quantity = Number(item.quantity || 0);
+                const refunded = Number(item.refundedQuantity || 0);
+                return quantity <= 0 || refunded < quantity;
             }
 
             function createActionButton(order, action, label, buttonClass) {
@@ -1054,11 +1081,19 @@
                         if (field.type === 'textarea') {
                             input = document.createElement('textarea');
                             input.rows = field.rows || 3;
+                        } else if (field.type === 'select') {
+                            input = document.createElement('select');
+                            (field.options || []).forEach(function (option) {
+                                const item = document.createElement('option');
+                                item.value = String(option.value);
+                                item.textContent = option.label;
+                                input.appendChild(item);
+                            });
                         } else {
                             input = document.createElement('input');
                             input.type = field.type || 'text';
                         }
-                        input.className = 'form-control';
+                        input.className = field.type === 'select' ? 'form-select' : 'form-control';
                         input.id = id;
                         input.name = field.name;
                         input.required = field.required !== false;
@@ -1172,6 +1207,65 @@
                     shippingCompany: values.shippingCompany,
                     shippingNo: values.shippingNo
                 });
+            }
+
+            async function openReviewDialog(order, item, button) {
+                const values = await openFormDialog('评价商品：' + (item.productName || '商品'), [
+                    {
+                        name: 'rating', label: '评分', type: 'select', value: '5',
+                        options: [
+                            { value: '5', label: '5 星 · 非常满意' },
+                            { value: '4', label: '4 星 · 满意' },
+                            { value: '3', label: '3 星 · 一般' },
+                            { value: '2', label: '2 星 · 不满意' },
+                            { value: '1', label: '1 星 · 很不满意' }
+                        ]
+                    },
+                    {
+                        name: 'content', label: '评价内容', type: 'textarea', rows: 4,
+                        maxlength: 500, placeholder: '分享你的使用体验（1-500 字）',
+                        help: '提交后不可修改，请如实评价'
+                    }
+                ], '提交评价');
+                if (!values) {
+                    return;
+                }
+                const rating = Number(values.rating);
+                if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+                    Shop.showMessage('请选择 1-5 星评分', 'warning', '#pageMessage');
+                    return;
+                }
+                if (!values.content) {
+                    Shop.showMessage('评价内容不能为空', 'warning', '#pageMessage');
+                    return;
+                }
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(button, true, '提交中...');
+                try {
+                    await Shop.api('/review', {
+                        method: 'POST',
+                        data: {
+                            orderItemId: item.id,
+                            rating: rating,
+                            content: values.content,
+                            anonymous: false
+                        }
+                    });
+                    Shop.showMessage('评价已提交', 'success');
+                    if (requestedOrderId !== null) {
+                        await loadOrderDetail(requestedOrderId);
+                    } else {
+                        await loadOrderList();
+                    }
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                }
             }
 
             async function rebuyOrder(order, button) {

@@ -39,8 +39,18 @@
             let skuData = null;
             let selectedBySpec = {};
             let selectedSku = null;
+            let currentUser = null;
+            let favorite = false;
+            let favoriteButton = null;
+            let reviewData = null;
+            let reviewSection = null;
 
-            Shop.initNav('index').catch(function (error) {
+            Shop.initNav('index').then(function (user) {
+                currentUser = user;
+                if (user) {
+                    loadFavoriteStatus();
+                }
+            }).catch(function (error) {
                 if (error.status !== 401) {
                     Shop.reportError(error);
                 }
@@ -222,11 +232,17 @@
                 const actions = Shop.el('div', 'd-flex flex-wrap gap-2');
                 const addButton = Shop.el('button', 'btn btn-primary px-4', '加入购物车');
                 addButton.type = 'button';
+                favoriteButton = Shop.el('button', 'btn btn-outline-danger', favorite ? '★ 已收藏' : '☆ 收藏');
+                favoriteButton.type = 'button';
+                favoriteButton.setAttribute('aria-pressed', favorite ? 'true' : 'false');
+                favoriteButton.addEventListener('click', toggleFavorite);
                 const cartLink = Shop.el('a', 'btn btn-outline-secondary', '去购物车');
                 cartLink.href = 'cart.html';
                 actions.appendChild(addButton);
+                actions.appendChild(favoriteButton);
                 actions.appendChild(cartLink);
                 info.appendChild(actions);
+                updateFavoriteButton();
 
                 function refreshButtonState() {
                     const quantity = Number(quantityInput.value);
@@ -260,6 +276,169 @@
                 row.appendChild(mediaColumn);
                 row.appendChild(infoColumn);
                 detailContent.appendChild(row);
+                reviewSection = null;
+                renderReviewSection();
+            }
+
+            function createStars(value) {
+                const wrapper = Shop.el('span', 'rating-stars');
+                const rounded = Math.round(Number(value) || 0);
+                for (let i = 1; i <= 5; i++) {
+                    wrapper.appendChild(Shop.el('span',
+                        i <= rounded ? 'rating-star filled' : 'rating-star', '★'));
+                }
+                return wrapper;
+            }
+
+            function createReviewSection() {
+                const card = Shop.el('section', 'card review-section mt-4');
+                const body = Shop.el('div', 'card-body');
+                const data = reviewData;
+                if (!data || !Array.isArray(data.items)) {
+                    body.appendChild(Shop.el('div', 'reviews-empty', '评价暂时加载失败，请稍后刷新重试。'));
+                    card.appendChild(body);
+                    return card;
+                }
+
+                const header = Shop.el('div', 'd-flex flex-wrap align-items-center justify-content-between gap-2 mb-2');
+                header.appendChild(Shop.el('h2', 'h5 mb-0', '商品评价'));
+                const summary = Shop.el('div', 'review-summary');
+                summary.appendChild(createStars(data.averageRating));
+                summary.appendChild(Shop.el('span', null,
+                    (Number(data.averageRating) || 0).toFixed(1) + ' 分'));
+                summary.appendChild(Shop.el('span', null, '共 ' + Number(data.reviewCount || 0) + ' 条评价'));
+                header.appendChild(summary);
+                body.appendChild(header);
+
+                if (Number(data.reviewCount || 0) === 0) {
+                    body.appendChild(Shop.el('div', 'reviews-empty', '暂无评价，完成订单后即可发表第一条评价。'));
+                    card.appendChild(body);
+                    return card;
+                }
+
+                (data.items || []).forEach(function (review) {
+                    const item = Shop.el('div', 'review-item');
+                    const head = Shop.el('div', 'd-flex flex-wrap align-items-center gap-2');
+                    head.appendChild(Shop.el('span', 'fw-semibold', review.displayName || '匿名用户'));
+                    head.appendChild(createStars(review.rating));
+                    if (review.skuName) {
+                        head.appendChild(Shop.el('span', 'text-muted small', '规格：' + review.skuName));
+                    }
+                    head.appendChild(Shop.el('span', 'text-muted small ms-auto',
+                        Shop.formatDate(review.createTime)));
+                    item.appendChild(head);
+                    item.appendChild(Shop.el('p', 'review-content mb-0 mt-2', review.content || ''));
+                    body.appendChild(item);
+                });
+
+                const totalPages = Number(data.totalPages) || 0;
+                const page = Number(data.page) || 1;
+                if (totalPages > 1) {
+                    const pager = Shop.el('div', 'd-flex justify-content-end align-items-center gap-2 mt-3');
+                    pager.appendChild(Shop.el('span', 'text-muted small',
+                        '第 ' + page + ' / ' + totalPages + ' 页'));
+                    const previous = Shop.el('button', 'btn btn-outline-secondary btn-sm', '上一页');
+                    previous.type = 'button';
+                    previous.disabled = page <= 1;
+                    previous.addEventListener('click', function () {
+                        loadReviews(page - 1);
+                    });
+                    const next = Shop.el('button', 'btn btn-outline-secondary btn-sm', '下一页');
+                    next.type = 'button';
+                    next.disabled = page >= totalPages;
+                    next.addEventListener('click', function () {
+                        loadReviews(page + 1);
+                    });
+                    pager.appendChild(previous);
+                    pager.appendChild(next);
+                    body.appendChild(pager);
+                }
+
+                card.appendChild(body);
+                return card;
+            }
+
+            function renderReviewSection() {
+                if (!product) {
+                    return;
+                }
+                const next = createReviewSection();
+                if (reviewSection && reviewSection.parentNode) {
+                    reviewSection.parentNode.replaceChild(next, reviewSection);
+                } else {
+                    detailContent.appendChild(next);
+                }
+                reviewSection = next;
+            }
+
+            async function loadReviews(page) {
+                if (productId === null) {
+                    return;
+                }
+                try {
+                    const data = await Shop.api('/review/product/' + encodeURIComponent(productId), {
+                        params: { page: page, size: 5 }
+                    });
+                    reviewData = data;
+                    renderReviewSection();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            async function loadFavoriteStatus() {
+                if (productId === null) {
+                    return;
+                }
+                try {
+                    const favorited = await Shop.api('/favorite/status/' + encodeURIComponent(productId));
+                    favorite = favorited === true;
+                    updateFavoriteButton();
+                } catch (error) {
+                    favorite = false;
+                }
+            }
+
+            function updateFavoriteButton() {
+                if (!favoriteButton) {
+                    return;
+                }
+                favoriteButton.textContent = favorite ? '★ 已收藏' : '☆ 收藏';
+                favoriteButton.setAttribute('aria-pressed', favorite ? 'true' : 'false');
+                favoriteButton.classList.toggle('btn-danger', favorite);
+                favoriteButton.classList.toggle('btn-outline-danger', !favorite);
+            }
+
+            async function toggleFavorite() {
+                if (!currentUser) {
+                    Shop.redirectToLogin();
+                    return;
+                }
+                if (favoriteButton && favoriteButton.dataset.busy === '1') {
+                    return;
+                }
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(favoriteButton, true, '处理中...');
+                try {
+                    if (favorite) {
+                        await Shop.api('/favorite/' + encodeURIComponent(productId), { method: 'DELETE' });
+                        favorite = false;
+                        Shop.showMessage('已取消收藏', 'success', '#pageMessage');
+                    } else {
+                        await Shop.api('/favorite/' + encodeURIComponent(productId), { method: 'POST' });
+                        favorite = true;
+                        Shop.showMessage('已加入收藏夹', 'success', '#pageMessage');
+                    }
+                    updateFavoriteButton();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    Shop.setBusy(favoriteButton, false);
+                }
             }
 
             async function addToCart(quantity, button) {
@@ -301,10 +480,16 @@
                 try {
                     const results = await Promise.all([
                         Shop.api('/product/detail/' + encodeURIComponent(productId)),
-                        Shop.api('/product/' + encodeURIComponent(productId) + '/skus')
+                        Shop.api('/product/' + encodeURIComponent(productId) + '/skus'),
+                        Shop.api('/review/product/' + encodeURIComponent(productId), {
+                            params: { page: 1, size: 5 }
+                        }).catch(function () {
+                            return null;
+                        })
                     ]);
                     product = results[0];
                     skuData = results[1];
+                    reviewData = results[2];
                     if (!product) {
                         renderError('商品不存在或已下架。');
                         return;

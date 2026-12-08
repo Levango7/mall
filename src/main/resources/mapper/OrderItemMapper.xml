@@ -28,6 +28,10 @@
         ORDER BY id
     </select>
 
+    <select id="findById" resultMap="orderItemMap">
+        SELECT * FROM order_item WHERE id = #{id}
+    </select>
+
     <select id="findByIdAndOrderIdForUpdate" resultMap="orderItemMap">
         SELECT * FROM order_item WHERE id = #{id} AND order_id = #{orderId} FOR UPDATE
     </select>

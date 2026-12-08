@@ -101,6 +101,21 @@ class FrontendSmokeIntegrationTest {
         assertThat(getUtf8("/common.js")).contains("admin-refund.html", "售后工作台");
     }
 
+    @Test
+    void productReviewAndFavoriteContractsAreServed() throws Exception {
+        String detail = getUtf8("/product-detail.html");
+        assertThat(detail).contains("商品评价", "/review/product/", "rating-stars",
+                "/favorite/status/", "已收藏", "toggleFavorite");
+
+        String order = getUtf8("/order.html");
+        assertThat(order).contains("openReviewDialog", "canReviewItem", "已评价",
+                "评价内容", "提交评价", "'/review'");
+
+        String favorites = getUtf8("/favorites.html");
+        assertThat(favorites).contains("我的收藏", "/favorite/page", "取消收藏", "加入购物车");
+        assertThat(getUtf8("/common.js")).contains("favorites.html", "收藏夹");
+    }
+
     private String getUtf8(String path) throws Exception {
         return mockMvc.perform(get(path))
                 .andExpect(status().isOk())

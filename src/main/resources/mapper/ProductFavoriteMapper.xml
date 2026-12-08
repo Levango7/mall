@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.ecommerce.mapper.ProductFavoriteMapper">
+    <resultMap id="favoriteViewMap" type="com.example.ecommerce.dto.FavoriteView">
+        <id column="id" property="id"/>
+        <result column="product_id" property="productId"/>
+        <result column="name" property="name"/>
+        <result column="description" property="description"/>
+        <result column="price" property="price"/>
+        <result column="stock" property="stock"/>
+        <result column="image" property="image"/>
+        <result column="status" property="status"/>
+        <result column="has_sku" property="hasSku"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <insert id="insertIfAbsent">
+        INSERT INTO product_favorite (user_id, product_id, create_time)
+        VALUES (#{userId}, #{productId}, CURRENT_TIMESTAMP)
+        ON CONFLICT (user_id, product_id) DO NOTHING
+    </insert>
+
+    <delete id="delete">
+        DELETE FROM product_favorite WHERE user_id = #{userId} AND product_id = #{productId}
+    </delete>
+
+    <select id="countByUserAndProduct" resultType="int">
+        SELECT COUNT(*) FROM product_favorite
+        WHERE user_id = #{userId} AND product_id = #{productId}
+    </select>
+
+    <select id="findPageByUserId" resultMap="favoriteViewMap">
+        SELECT f.id, f.product_id, p.name, p.description, p.price, p.stock, p.image,
+               p.status, p.has_sku, f.create_time
+        FROM product_favorite f
+        JOIN product p ON p.id = f.product_id
+        WHERE f.user_id = #{userId}
+        ORDER BY f.create_time DESC, f.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countByUserId" resultType="long">
+        SELECT COUNT(*) FROM product_favorite WHERE user_id = #{userId}
+    </select>
+</mapper>

@@ -11,6 +11,7 @@ import java.util.List;
 public interface OrderItemMapper {
     List<OrderItem> findByOrderId(Long orderId);
     List<OrderItem> findByOrderIds(@Param("orderIds") Collection<Long> orderIds);
+    OrderItem findById(Long id);
     OrderItem findByIdAndOrderIdForUpdate(@Param("id") Long id, @Param("orderId") Long orderId);
     int addRefundedAmounts(@Param("id") Long id,
                            @Param("quantity") int quantity,

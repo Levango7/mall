@@ -15,11 +15,13 @@ import com.example.ecommerce.dto.UpdateOrderAddressRequest;
 import com.example.ecommerce.entity.Order;
 import com.example.ecommerce.entity.OrderItem;
 import com.example.ecommerce.entity.Payment;
+import com.example.ecommerce.entity.ProductReview;
 import com.example.ecommerce.entity.ProductSkuSpec;
 import com.example.ecommerce.mapper.OrderItemMapper;
 import com.example.ecommerce.mapper.OrderMapper;
 import com.example.ecommerce.mapper.PaymentMapper;
 import com.example.ecommerce.mapper.ProductMapper;
+import com.example.ecommerce.mapper.ProductReviewMapper;
 import com.example.ecommerce.mapper.ProductSkuMapper;
 import com.example.ecommerce.mapper.RefundItemMapper;
 import com.example.ecommerce.mapper.RefundMapper;
@@ -60,6 +62,7 @@ public class OrderServiceImpl implements OrderService {
     private final PaymentMapper paymentMapper;
     private final RefundMapper refundMapper;
     private final RefundItemMapper refundItemMapper;
+    private final ProductReviewMapper productReviewMapper;
     private final CartService cartService;
     private final CouponService couponService;
     private final TransactionTemplate transactionTemplate;
@@ -71,6 +74,7 @@ public class OrderServiceImpl implements OrderService {
                             PaymentMapper paymentMapper,
                             RefundMapper refundMapper,
                             RefundItemMapper refundItemMapper,
+                            ProductReviewMapper productReviewMapper,
                             CartService cartService,
                             CouponService couponService,
                             PlatformTransactionManager transactionManager,
@@ -83,6 +87,7 @@ public class OrderServiceImpl implements OrderService {
         this.paymentMapper = paymentMapper;
         this.refundMapper = refundMapper;
         this.refundItemMapper = refundItemMapper;
+        this.productReviewMapper = productReviewMapper;
         this.cartService = cartService;
         this.couponService = couponService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -475,6 +480,26 @@ public class OrderServiceImpl implements OrderService {
                 item.setRefundableQuantity(availableQuantity);
                 item.setRefundableAmount(item.getRefundableAmount().subtract(occupiedAmount)
                         .max(BigDecimal.ZERO));
+            }
+            if (order.getUserId() != null && !view.getItems().isEmpty()) {
+                List<Long> itemIds = new ArrayList<>();
+                for (OrderItemView item : view.getItems()) {
+                    if (item.getId() != null) {
+                        itemIds.add(item.getId());
+                    }
+                }
+                Map<Long, ProductReview> reviews = new HashMap<>();
+                if (!itemIds.isEmpty()) {
+                    for (ProductReview review : productReviewMapper.findByOrderItemIdsAndUserId(
+                            itemIds, order.getUserId())) {
+                        reviews.put(review.getOrderItemId(), review);
+                    }
+                }
+                for (OrderItemView item : view.getItems()) {
+                    ProductReview review = reviews.get(item.getId());
+                    item.setReviewed(review != null);
+                    item.setReviewId(review == null ? null : review.getId());
+                }
             }
         }
         Date expireTime = expireTimeOf(order);
