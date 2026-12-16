@@ -4,6 +4,7 @@ import com.example.ecommerce.entity.CouponTemplate;
 
 import java.math.BigDecimal;
 import java.util.Date;
+import java.util.List;
 
 /** 优惠券模板展示：用户领券中心与管理员券管理共用 */
 public class CouponTemplateView {
@@ -15,6 +16,10 @@ public class CouponTemplateView {
     private BigDecimal discountRate;
     private BigDecimal maxDiscountAmount;
     private Integer scopeType;
+    /** 范围目标名称，如商品名或类目名；全场为空 */
+    private List<String> scopeNames;
+    /** 已不存在的历史范围目标数量，供管理端提示 */
+    private Integer missingScopeCount;
     private Integer totalQuantity;
     private Integer issuedQuantity;
     private Integer usedQuantity;
@@ -74,6 +79,10 @@ public class CouponTemplateView {
     public BigDecimal getDiscountRate() { return discountRate; }
     public BigDecimal getMaxDiscountAmount() { return maxDiscountAmount; }
     public Integer getScopeType() { return scopeType; }
+    public List<String> getScopeNames() { return scopeNames; }
+    public void setScopeNames(List<String> scopeNames) { this.scopeNames = scopeNames; }
+    public Integer getMissingScopeCount() { return missingScopeCount; }
+    public void setMissingScopeCount(Integer missingScopeCount) { this.missingScopeCount = missingScopeCount; }
     public Integer getTotalQuantity() { return totalQuantity; }
     public Integer getIssuedQuantity() { return issuedQuantity; }
     public Integer getUsedQuantity() { return usedQuantity; }

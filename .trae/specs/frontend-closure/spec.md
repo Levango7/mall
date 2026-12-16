@@ -16,7 +16,7 @@
 范围外（后续迭代）：
 
 - 商品搜索/分类运营、商品评价、收藏、地址簿、退货换货、物流轨迹。
-- 指定商品/类目优惠券的后台配置。
+- 指定商品/类目优惠券的后台配置（已于 2026-12-17 补齐，见 README 优惠券接口与功能说明）。
 - 真实微信/抖音/支付宝商户交易与公网回调验收。
 
 ## 2. 页面契约
@@ -28,7 +28,7 @@
 | `checkout.html?cartIds=` | 购物车去结算 | 收货信息、可用券选择、试算金额、提交订单 |
 | `order.html` | 导航 | 分页列表、状态筛选、倒计时、详情、支付、取消、改地址、再次购买、删除、退款、管理员发货 |
 | `coupon-center.html` | 导航“领券中心” | 可领取券列表、领取状态、立即领取 |
-| `admin-coupon.html` | 管理员导航“优惠券管理” | 模板列表、创建全场券、发放/停用 |
+| `admin-coupon.html` | 管理员导航“优惠券管理” | 模板列表、创建全场/指定商品/指定类目券、发放/停用 |
 
 通用约束：
 
@@ -53,7 +53,7 @@
 | DELETE | `/api/order/{id}` | 仅已取消/已完成/已退款，软删除 |
 | PUT | `/api/order/{id}/status?action=SHIP&shippingCompany=&shippingNo=` | 管理员；物流两项必填 |
 | GET | `/api/admin/coupon/templates?status=` | 管理员模板列表 |
-| POST | `/api/admin/coupon/templates` | 管理员创建；当前仅允许 `scopeType=1` |
+| POST | `/api/admin/coupon/templates` | 管理员创建；`scopeType=1/2/3`，范围券通过 `targetIds` 提交商品/类目 ID |
 | PUT | `/api/admin/coupon/templates/{id}/status?status=` | 0 草稿、1 发放中、2 停用 |
 
 ## 4. 状态机契约
@@ -86,7 +86,7 @@
 
 - 同一订单最多使用一张优惠券；优惠券不可叠加。
 - 试算只返回当前用户已领取且在有效期内的券；不可用券返回原因。
-- 当前管理端只创建全场券；指定商品/类目券保留数据结构但未开放运营入口。
+- 管理端可创建全场券、指定商品券和指定类目券；范围目标必须存在，试算与下单按 `coupon_scope` 过滤可优惠商品并分摊。
 
 ## 5. 发货与物流契约
 

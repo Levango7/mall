@@ -1124,6 +1124,47 @@ body {
     font-size: 0.8rem;
 }
 
+/* 优惠券范围选择：目标较多时仅在列表内部滚动 */
+.scope-target-list {
+    max-height: 230px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.scope-target-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.3rem 0.4rem;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.scope-target-item:hover {
+    background: #f1f5f9;
+}
+
+.scope-target-item input {
+    flex: 0 0 auto;
+    margin-top: 0.25rem;
+}
+
+.scope-target-item span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.scope-selected-chip {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.coupon-scope-summary {
+    max-width: 320px;
+    overflow-wrap: anywhere;
+}
+
 @media (max-width: 575.98px) {
     .logistics-meta {
         grid-template-columns: 1fr;

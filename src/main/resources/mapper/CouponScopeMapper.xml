@@ -18,4 +18,10 @@
         <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">#{templateId}</foreach>
         ORDER BY id
     </select>
+
+    <insert id="insert" parameterType="com.example.ecommerce.entity.CouponScope"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO coupon_scope (template_id, scope_type, target_id, create_time)
+        VALUES (#{templateId}, #{scopeType}, #{targetId}, CURRENT_TIMESTAMP)
+    </insert>
 </mapper>

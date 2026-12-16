@@ -10,11 +10,15 @@ import com.example.ecommerce.dto.CouponTemplateView;
 import com.example.ecommerce.dto.CouponTrialRequest;
 import com.example.ecommerce.dto.CouponTrialView;
 import com.example.ecommerce.dto.UserCouponView;
+import com.example.ecommerce.entity.Category;
 import com.example.ecommerce.entity.CouponScope;
 import com.example.ecommerce.entity.CouponTemplate;
+import com.example.ecommerce.entity.Product;
 import com.example.ecommerce.entity.UserCoupon;
+import com.example.ecommerce.mapper.CategoryMapper;
 import com.example.ecommerce.mapper.CouponScopeMapper;
 import com.example.ecommerce.mapper.CouponTemplateMapper;
+import com.example.ecommerce.mapper.ProductMapper;
 import com.example.ecommerce.mapper.UserCouponMapper;
 import com.example.ecommerce.service.CartService;
 import com.example.ecommerce.service.CouponCalculator;
@@ -44,17 +48,23 @@ public class CouponServiceImpl implements CouponService {
     private final UserCouponMapper userCouponMapper;
     private final CartService cartService;
     private final CouponCalculator couponCalculator;
+    private final ProductMapper productMapper;
+    private final CategoryMapper categoryMapper;
 
     public CouponServiceImpl(CouponTemplateMapper couponTemplateMapper,
                              CouponScopeMapper couponScopeMapper,
                              UserCouponMapper userCouponMapper,
                              CartService cartService,
-                             CouponCalculator couponCalculator) {
+                             CouponCalculator couponCalculator,
+                             ProductMapper productMapper,
+                             CategoryMapper categoryMapper) {
         this.couponTemplateMapper = couponTemplateMapper;
         this.couponScopeMapper = couponScopeMapper;
         this.userCouponMapper = userCouponMapper;
         this.cartService = cartService;
         this.couponCalculator = couponCalculator;
+        this.productMapper = productMapper;
+        this.categoryMapper = categoryMapper;
     }
 
     @Override
@@ -134,9 +144,14 @@ public class CouponServiceImpl implements CouponService {
             throw BusinessException.unauthorized("请先登录");
         }
         List<CouponTemplate> templates = couponTemplateMapper.findActiveInReceiveWindow();
+        Map<Long, List<CouponScope>> scopes = loadScopes(templates.stream()
+                .map(CouponTemplate::getId).collect(Collectors.toList()));
+        ScopeNames scopeNames = loadScopeNames(scopes);
         List<CouponTemplateView> result = new ArrayList<>();
         for (CouponTemplate template : templates) {
             CouponTemplateView view = CouponTemplateView.from(template);
+            applyScopeView(view, template.getScopeType(),
+                    scopes.getOrDefault(template.getId(), Collections.emptyList()), scopeNames);
             int issued = template.getIssuedQuantity() == null ? 0 : template.getIssuedQuantity();
             int total = template.getTotalQuantity() == null ? 0 : template.getTotalQuantity();
             int claimed = userCouponMapper.countByTemplateIdAndUserId(template.getId(), userId);
@@ -160,9 +175,15 @@ public class CouponServiceImpl implements CouponService {
     @Override
     public List<CouponTemplateView> listTemplates(Integer status) {
         List<CouponTemplate> templates = couponTemplateMapper.findAll(status);
+        Map<Long, List<CouponScope>> scopes = loadScopes(templates.stream()
+                .map(CouponTemplate::getId).collect(Collectors.toList()));
+        ScopeNames scopeNames = loadScopeNames(scopes);
         List<CouponTemplateView> result = new ArrayList<>();
         for (CouponTemplate template : templates) {
-            result.add(CouponTemplateView.from(template));
+            CouponTemplateView view = CouponTemplateView.from(template);
+            applyScopeView(view, template.getScopeType(),
+                    scopes.getOrDefault(template.getId(), Collections.emptyList()), scopeNames);
+            result.add(view);
         }
         return result;
     }
@@ -170,7 +191,7 @@ public class CouponServiceImpl implements CouponService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public CouponTemplateView createTemplate(CouponTemplateCreateRequest request) {
-        validateTemplateRequest(request);
+        List<Long> targetIds = validateTemplateRequest(request);
         CouponTemplate template = new CouponTemplate();
         template.setName(request.getName().trim());
         template.setCouponType(request.getCouponType());
@@ -205,7 +226,21 @@ public class CouponServiceImpl implements CouponService {
         template.setStatus(request.getStatus() == null ? 0 : request.getStatus());
         template.setDescription(request.getDescription());
         couponTemplateMapper.insert(template);
-        return CouponTemplateView.from(couponTemplateMapper.findById(template.getId()));
+        if (template.getScopeType() != 1) {
+            for (Long targetId : targetIds) {
+                CouponScope scope = new CouponScope();
+                scope.setTemplateId(template.getId());
+                scope.setScopeType(template.getScopeType());
+                scope.setTargetId(targetId);
+                couponScopeMapper.insert(scope);
+            }
+        }
+        CouponTemplate saved = couponTemplateMapper.findById(template.getId());
+        CouponTemplateView view = CouponTemplateView.from(saved);
+        List<CouponScope> scopes = couponScopeMapper.findByTemplateId(template.getId());
+        ScopeNames scopeNames = loadScopeNames(Collections.singletonMap(template.getId(), scopes));
+        applyScopeView(view, saved.getScopeType(), scopes, scopeNames);
+        return view;
     }
 
     @Override
@@ -219,10 +254,15 @@ public class CouponServiceImpl implements CouponService {
             throw BusinessException.notFound("优惠券不存在");
         }
         couponTemplateMapper.updateStatus(id, status);
-        return CouponTemplateView.from(couponTemplateMapper.findById(id));
+        CouponTemplate saved = couponTemplateMapper.findById(id);
+        CouponTemplateView view = CouponTemplateView.from(saved);
+        List<CouponScope> scopes = couponScopeMapper.findByTemplateId(id);
+        applyScopeView(view, saved.getScopeType(), scopes, loadScopeNames(
+                Collections.singletonMap(id, scopes)));
+        return view;
     }
 
-    private void validateTemplateRequest(CouponTemplateCreateRequest request) {
+    private List<Long> validateTemplateRequest(CouponTemplateCreateRequest request) {
         if (request == null) {
             throw BusinessException.badRequest("请求参数不能为空");
         }
@@ -245,8 +285,30 @@ public class CouponServiceImpl implements CouponService {
         } else {
             throw BusinessException.badRequest("优惠券类型不合法");
         }
-        if (request.getScopeType() == null || request.getScopeType() != 1) {
-            throw BusinessException.badRequest("当前管理端仅支持创建全场券");
+        if (request.getScopeType() == null || request.getScopeType() < 1 || request.getScopeType() > 3) {
+            throw BusinessException.badRequest("优惠券适用范围不合法");
+        }
+        List<Long> targetIds = request.getScopeType() == 1
+                ? Collections.emptyList() : normalizeTargetIds(request.getTargetIds());
+        if (request.getScopeType() != 1) {
+            String targetLabel = request.getScopeType() == 2 ? "商品" : "类目";
+            if (targetIds.isEmpty()) {
+                throw BusinessException.badRequest("请至少选择一个适用" + targetLabel);
+            }
+            Set<Long> existingIds;
+            if (request.getScopeType() == 2) {
+                existingIds = productMapper.findByIds(targetIds).stream()
+                        .map(Product::getId).collect(Collectors.toSet());
+            } else {
+                existingIds = categoryMapper.findAll().stream()
+                        .map(Category::getId).collect(Collectors.toSet());
+            }
+            List<Long> missingIds = targetIds.stream()
+                    .filter(id -> !existingIds.contains(id)).collect(Collectors.toList());
+            if (!missingIds.isEmpty()) {
+                throw BusinessException.badRequest("以下适用" + targetLabel + "不存在或已删除："
+                        + missingIds.stream().map(String::valueOf).collect(Collectors.joining("、")));
+            }
         }
         if (request.getTotalQuantity() == null || request.getTotalQuantity() <= 0) {
             throw BusinessException.badRequest("发行总量必须大于 0");
@@ -271,6 +333,17 @@ public class CouponServiceImpl implements CouponService {
         } else {
             throw BusinessException.badRequest("有效期类型不合法");
         }
+        return targetIds;
+    }
+
+    private List<Long> normalizeTargetIds(List<Long> targetIds) {
+        if (targetIds == null || targetIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        if (targetIds.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw BusinessException.badRequest("适用范围包含无效的目标 ID");
+        }
+        return targetIds.stream().distinct().collect(Collectors.toList());
     }
 
     @Override
@@ -279,9 +352,14 @@ public class CouponServiceImpl implements CouponService {
             throw BusinessException.unauthorized("请先登录");
         }
         List<UserCouponView> coupons = userCouponMapper.findDetailByUserId(userId);
+        Map<Long, List<CouponScope>> scopes = loadScopes(coupons.stream()
+                .map(UserCouponView::getTemplateId).collect(Collectors.toList()));
+        ScopeNames scopeNames = loadScopeNames(scopes);
         Date now = new Date();
         List<UserCouponView> result = new ArrayList<>();
         for (UserCouponView coupon : coupons) {
+            applyScopeView(coupon, coupon.getScopeType(),
+                    scopes.getOrDefault(coupon.getTemplateId(), Collections.emptyList()), scopeNames);
             // 未使用但已过有效期的券在展示层视为已过期，不依赖定时任务
             if (coupon.getStatus() != null && coupon.getStatus() == 0
                     && (coupon.getValidEndTime() == null || !coupon.getValidEndTime().after(now))) {
@@ -315,13 +393,14 @@ public class CouponServiceImpl implements CouponService {
         Map<Long, List<CouponScope>> scopes = loadScopes(templates.keySet());
         Map<Long, Integer> categoryByProduct =
                 couponCalculator.loadCategoryByProduct(items, templates.values());
+        ScopeNames scopeNames = loadScopeNames(scopes);
 
         List<CouponOptionView> options = new ArrayList<>();
         Long bestCouponId = null;
         BigDecimal bestDiscount = ZERO;
         for (UserCoupon userCoupon : userCoupons) {
             CouponOptionView option = buildOption(userCoupon, templates.get(userCoupon.getTemplateId()),
-                    items, scopes, categoryByProduct);
+                    items, scopes, categoryByProduct, scopeNames);
             options.add(option);
             if (option.isAvailable() && option.getCalculatedDiscount().compareTo(bestDiscount) > 0) {
                 bestCouponId = userCoupon.getId();
@@ -378,6 +457,8 @@ public class CouponServiceImpl implements CouponService {
         Map<Long, Integer> categoryByProduct =
                 couponCalculator.loadCategoryByProduct(items, Collections.singletonList(template));
         CouponOptionView option = couponCalculator.evaluate(template, scopes, items, categoryByProduct);
+        applyScopeNames(option, template.getScopeType(), scopes, loadScopeNames(
+                Collections.singletonMap(template.getId(), scopes)));
         if (!option.isAvailable()) {
             throw BusinessException.conflict("COUPON_NOT_USABLE", option.getUnavailableReason());
         }
@@ -481,7 +562,8 @@ public class CouponServiceImpl implements CouponService {
     private CouponOptionView buildOption(UserCoupon userCoupon, CouponTemplate template,
                                          List<CartItemView> items,
                                          Map<Long, List<CouponScope>> scopes,
-                                         Map<Long, Integer> categoryByProduct) {
+                                         Map<Long, Integer> categoryByProduct,
+                                         ScopeNames scopeNames) {
         CouponOptionView option;
         if (template == null) {
             option = new CouponOptionView();
@@ -490,14 +572,96 @@ public class CouponServiceImpl implements CouponService {
             option.setAvailable(false);
             option.setUnavailableReason("优惠券已失效");
         } else {
-            option = couponCalculator.evaluate(template,
-                    scopes.getOrDefault(template.getId(), Collections.emptyList()),
-                    items, categoryByProduct);
+            List<CouponScope> templateScopes =
+                    scopes.getOrDefault(template.getId(), Collections.emptyList());
+            option = couponCalculator.evaluate(template, templateScopes, items, categoryByProduct);
+            applyScopeNames(option, template.getScopeType(), templateScopes, scopeNames);
         }
         option.setUserCouponId(userCoupon.getId());
         option.setValidStartTime(userCoupon.getValidStartTime());
         option.setValidEndTime(userCoupon.getValidEndTime());
         return option;
+    }
+
+    private void applyScopeView(CouponTemplateView view, Integer scopeType,
+                                List<CouponScope> scopes, ScopeNames names) {
+        ScopeDisplay display = resolveScopeDisplay(scopeType, scopes, names);
+        view.setScopeNames(display.names);
+        view.setMissingScopeCount(display.missingCount);
+    }
+
+    private void applyScopeView(UserCouponView view, Integer scopeType,
+                                List<CouponScope> scopes, ScopeNames names) {
+        view.setScopeNames(resolveScopeDisplay(scopeType, scopes, names).names);
+    }
+
+    private void applyScopeNames(CouponOptionView view, Integer scopeType,
+                                 List<CouponScope> scopes, ScopeNames names) {
+        view.setScopeNames(resolveScopeDisplay(scopeType, scopes, names).names);
+    }
+
+    private ScopeDisplay resolveScopeDisplay(Integer scopeType, List<CouponScope> scopes,
+                                              ScopeNames names) {
+        int type = scopeType == null ? 1 : scopeType;
+        if (type == 1 || scopes == null || scopes.isEmpty()) {
+            return new ScopeDisplay(Collections.emptyList(), 0);
+        }
+        List<String> targetNames = new ArrayList<>();
+        int missing = 0;
+        for (CouponScope scope : scopes) {
+            Long targetId = scope.getTargetId();
+            String name = type == 2 ? names.productNames.get(targetId)
+                    : names.categoryNames.get(targetId);
+            if (name == null) {
+                missing++;
+            } else {
+                targetNames.add(name);
+            }
+        }
+        return new ScopeDisplay(targetNames, missing);
+    }
+
+    /** 批量加载范围名称；停用商品/类目仍可回显，只有数据库记录已删除才算缺失 */
+    private ScopeNames loadScopeNames(Map<Long, List<CouponScope>> scopes) {
+        ScopeNames names = new ScopeNames();
+        Set<Long> productIds = new java.util.HashSet<>();
+        boolean needsCategories = false;
+        for (List<CouponScope> templateScopes : scopes.values()) {
+            for (CouponScope scope : templateScopes) {
+                if (scope.getScopeType() != null && scope.getScopeType() == 2) {
+                    productIds.add(scope.getTargetId());
+                } else if (scope.getScopeType() != null && scope.getScopeType() == 3) {
+                    needsCategories = true;
+                }
+            }
+        }
+        productIds.remove(null);
+        if (!productIds.isEmpty()) {
+            for (Product product : productMapper.findByIds(productIds)) {
+                names.productNames.put(product.getId(), product.getName());
+            }
+        }
+        if (needsCategories) {
+            for (Category category : categoryMapper.findAll()) {
+                names.categoryNames.put(category.getId(), category.getName());
+            }
+        }
+        return names;
+    }
+
+    private static final class ScopeNames {
+        private final Map<Long, String> productNames = new HashMap<>();
+        private final Map<Long, String> categoryNames = new HashMap<>();
+    }
+
+    private static final class ScopeDisplay {
+        private final List<String> names;
+        private final int missingCount;
+
+        private ScopeDisplay(List<String> names, int missingCount) {
+            this.names = names;
+            this.missingCount = missingCount;
+        }
     }
 
     private Map<Long, CouponTemplate> loadTemplates(List<UserCoupon> userCoupons) {

@@ -11,4 +11,6 @@ import java.util.List;
 public interface CouponScopeMapper {
     List<CouponScope> findByTemplateId(Long templateId);
     List<CouponScope> findByTemplateIds(@Param("templateIds") Collection<Long> templateIds);
+
+    int insert(CouponScope scope);
 }

@@ -42,11 +42,13 @@
             }
 
             function scopeText(coupon) {
-                switch (Number(coupon.scopeType)) {
-                    case 2: return '指定商品可用';
-                    case 3: return '指定类目可用';
-                    default: return '全场通用';
+                const type = Number(coupon.scopeType);
+                const names = Array.isArray(coupon.scopeNames) ? coupon.scopeNames : [];
+                if (type === 2 || type === 3) {
+                    const label = type === 2 ? '指定商品' : '指定类目';
+                    return label + (names.length > 0 ? '：' + names.join('、') : '：原适用目标已删除');
                 }
+                return '全场通用';
             }
 
             function valueText(coupon) {

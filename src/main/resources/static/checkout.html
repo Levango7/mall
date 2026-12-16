@@ -182,18 +182,32 @@
                 couponHint.textContent = message || '';
             }
 
+            function couponScopeLabel(coupon) {
+                const type = Number(coupon.scopeType);
+                if (type !== 2 && type !== 3) {
+                    return '全场';
+                }
+                const names = Array.isArray(coupon.scopeNames) ? coupon.scopeNames : [];
+                const prefix = type === 2 ? '指定商品' : '指定类目';
+                if (names.length === 0) {
+                    return prefix + '已失效';
+                }
+                return prefix + '：' + names.join('、');
+            }
+
             function couponLabel(coupon) {
                 const name = coupon.name || '优惠券';
+                const scope = '【' + couponScopeLabel(coupon) + '】';
                 if (Number(coupon.couponType) === 2) {
                     const rate = Number(coupon.discountRate);
                     const discountText = Number.isFinite(rate) ? (rate * 10).toFixed(1).replace(/\.0$/, '') + ' 折' : '折扣券';
                     const maxText = coupon.maxDiscountAmount ? '，最高减 ' + Shop.money(coupon.maxDiscountAmount) : '';
-                    return name + '（' + discountText + maxText + '）';
+                    return name + scope + '（' + discountText + maxText + '）';
                 }
                 const threshold = Number(coupon.thresholdAmount || 0);
                 const face = coupon.faceAmount !== null && coupon.faceAmount !== undefined
                     ? Number(coupon.faceAmount) : 0;
-                return name + '（' + (threshold > 0 ? '满 ' + Shop.money(threshold) + ' 减 ' : '立减 ')
+                return name + scope + '（' + (threshold > 0 ? '满 ' + Shop.money(threshold) + ' 减 ' : '立减 ')
                     + Shop.money(face) + '）';
             }
 
@@ -223,10 +237,17 @@
                 const payable = trial ? trial.payableAmount : goods;
                 updateAmounts(goods, discount, payable);
 
+                const selectedCoupon = coupons.find(function (coupon) {
+                    return String(coupon.userCouponId) === String(selectedCouponId);
+                });
                 if (coupons.length === 0) {
                     couponHint.textContent = '暂无可用优惠券，可前往领券中心领取。';
-                } else if (selectedCouponId !== null) {
-                    couponHint.textContent = '已自动选择优惠力度最大的优惠券，可在上方切换。';
+                } else if (selectedCoupon) {
+                    const best = trial && trial.bestCouponId !== null && trial.bestCouponId !== undefined
+                        && String(trial.bestCouponId) === String(selectedCouponId);
+                    couponHint.textContent = '适用范围：' + couponScopeLabel(selectedCoupon) + '。'
+                        + (best ? '已自动选择优惠力度最大的优惠券，可在上方切换。'
+                            : '已按所选优惠券试算，可在上方切换。');
                 } else {
                     couponHint.textContent = '本次未使用优惠券。';
                 }

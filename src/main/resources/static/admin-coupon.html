@@ -17,7 +17,7 @@
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
             <div>
                 <h1 class="h3 mb-1">优惠券管理</h1>
-                <p class="text-muted mb-0">创建全场券、控制发放与停用；当前版本暂不支持指定商品/类目券。</p>
+                <p class="text-muted mb-0">创建全场券、指定商品券或指定类目券，并控制发放与停用。</p>
             </div>
             <a class="btn btn-outline-secondary btn-sm" href="coupon-center.html">查看领券中心</a>
         </div>
@@ -64,6 +64,28 @@
                                 <input type="number" class="form-control" id="maxDiscountAmount"
                                        min="0.01" step="0.01" placeholder="不限">
                             </div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="scopeType" class="form-label">适用范围</label>
+                            <select class="form-select" id="scopeType">
+                                <option value="1" selected>全场通用</option>
+                                <option value="2">指定商品</option>
+                                <option value="3">指定类目</option>
+                            </select>
+                        </div>
+                        <div class="mb-3" id="scopeTargetPanel" hidden>
+                            <div class="form-label" id="scopeTargetLabel">适用商品</div>
+                            <div class="d-flex gap-2 mb-2">
+                                <input type="search" class="form-control form-control-sm" id="scopeKeyword"
+                                       maxlength="100" autocomplete="off" placeholder="按名称搜索商品">
+                                <button type="button" class="btn btn-outline-primary btn-sm text-nowrap"
+                                        id="scopeSearchBtn">搜索</button>
+                            </div>
+                            <div class="scope-target-list border rounded p-2 d-grid gap-1"
+                                 id="scopeTargetList" role="group" aria-labelledby="scopeTargetLabel"></div>
+                            <div class="form-text" id="scopeResultHint">可多选，最多选择 100 项。</div>
+                            <div class="d-flex flex-wrap gap-1 mt-2" id="scopeSelectedList"></div>
+                            <div id="scopeMessage" aria-live="polite"></div>
                         </div>
                         <div class="row g-2">
                             <div class="col-sm-6 mb-3">
@@ -176,9 +198,167 @@
             const table = document.getElementById('templateTable');
             const tableBody = document.getElementById('templateTableBody');
             const emptyState = document.getElementById('templateEmpty');
+            const scopeType = document.getElementById('scopeType');
+            const scopeTargetPanel = document.getElementById('scopeTargetPanel');
+            const scopeTargetLabel = document.getElementById('scopeTargetLabel');
+            const scopeKeyword = document.getElementById('scopeKeyword');
+            const scopeSearchBtn = document.getElementById('scopeSearchBtn');
+            const scopeTargetList = document.getElementById('scopeTargetList');
+            const scopeResultHint = document.getElementById('scopeResultHint');
+            const scopeSelectedList = document.getElementById('scopeSelectedList');
 
             let currentUser = null;
             let submitting = false;
+            let scopeRequestSequence = 0;
+            const selectedTargets = new Map();
+            const MAX_SCOPE_TARGETS = 100;
+
+            function scopeTypeName(type) {
+                return Number(type) === 2 ? '指定商品' : Number(type) === 3 ? '指定类目' : '全场通用';
+            }
+
+            function scopeSummary(template) {
+                const type = Number(template.scopeType);
+                if (type === 1) {
+                    return '全场商品可用';
+                }
+                const names = Array.isArray(template.scopeNames) ? template.scopeNames : [];
+                const missing = Number(template.missingScopeCount || 0);
+                const label = type === 2 ? '商品' : '类目';
+                let text;
+                if (names.length === 0 && missing > 0) {
+                    text = '原指定' + label + '均已删除';
+                } else if (names.length === 0) {
+                    text = '未配置' + label;
+                } else {
+                    text = names.slice(0, 3).join('、')
+                        + (names.length > 3 ? ' 等 ' + names.length + ' 项' : '');
+                }
+                if (missing > 0) {
+                    text += '；另有 ' + missing + ' 项已删除';
+                }
+                return text;
+            }
+
+            function renderSelectedTargets() {
+                Shop.clear(scopeSelectedList);
+                selectedTargets.forEach(function (name, id) {
+                    const chip = Shop.el('span', 'badge text-bg-light border scope-selected-chip');
+                    chip.appendChild(document.createTextNode(name + ' '));
+                    const remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'btn-close ms-1';
+                    remove.setAttribute('aria-label', '移除 ' + name);
+                    remove.addEventListener('click', function () {
+                        selectedTargets.delete(id);
+                        renderSelectedTargets();
+                        loadScopeTargets();
+                    });
+                    chip.appendChild(remove);
+                    scopeSelectedList.appendChild(chip);
+                });
+            }
+
+            function renderScopeTargets(items) {
+                Shop.clear(scopeTargetList);
+                if (!Array.isArray(items) || items.length === 0) {
+                    scopeTargetList.appendChild(Shop.el('div', 'text-muted small p-2', '没有匹配的目标'));
+                    return;
+                }
+                items.forEach(function (item) {
+                    const id = Number(item.id);
+                    const name = item.name || ('ID ' + id);
+                    const label = document.createElement('label');
+                    label.className = 'scope-target-item';
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.value = String(id);
+                    checkbox.checked = selectedTargets.has(id);
+                    checkbox.setAttribute('aria-label', name);
+                    checkbox.addEventListener('change', function () {
+                        if (checkbox.checked) {
+                            if (selectedTargets.size >= MAX_SCOPE_TARGETS) {
+                                checkbox.checked = false;
+                                Shop.showMessage('最多选择 ' + MAX_SCOPE_TARGETS + ' 项', 'warning', '#scopeMessage');
+                                return;
+                            }
+                            selectedTargets.set(id, name);
+                        } else {
+                            selectedTargets.delete(id);
+                        }
+                        Shop.clearMessages('#scopeMessage');
+                        renderSelectedTargets();
+                    });
+                    label.appendChild(checkbox);
+                    const text = Shop.el('span', 'small', name);
+                    if (item.categoryName) {
+                        text.textContent += ' · ' + item.categoryName;
+                    } else if (item.status !== undefined && Number(item.status) !== 1) {
+                        text.textContent += '（已下架）';
+                    }
+                    label.appendChild(text);
+                    scopeTargetList.appendChild(label);
+                });
+                scopeResultHint.textContent = '已选 ' + selectedTargets.size + ' 项，最多 '
+                    + MAX_SCOPE_TARGETS + ' 项；停用目标仍可选择。';
+            }
+
+            async function loadScopeTargets() {
+                const type = Number(scopeType.value);
+                const requestSequence = ++scopeRequestSequence;
+                if (type === 1) {
+                    return;
+                }
+                Shop.clearMessages('#scopeMessage');
+                scopeTargetList.appendChild(Shop.el('div', 'text-muted small p-2', '正在加载...'));
+                try {
+                    let items;
+                    if (type === 3) {
+                        const categories = await Shop.api('/category/admin/list');
+                        items = (Array.isArray(categories) ? categories : []).map(function (category) {
+                            return { id: category.id, name: category.name, status: category.status };
+                        });
+                    } else {
+                        const data = await Shop.api('/product/admin/page', {
+                            params: {
+                                page: 1,
+                                size: 100,
+                                keyword: scopeKeyword.value.trim() || undefined
+                            }
+                        });
+                        items = data && Array.isArray(data.items) ? data.items : [];
+                    }
+                    if (requestSequence !== scopeRequestSequence) {
+                        return;
+                    }
+                    renderScopeTargets(items);
+                } catch (error) {
+                    if (requestSequence !== scopeRequestSequence) {
+                        return;
+                    }
+                    Shop.clear(scopeTargetList);
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#scopeMessage');
+                    }
+                }
+            }
+
+            function toggleScopeFields() {
+                const type = Number(scopeType.value);
+                scopeTargetPanel.hidden = type === 1;
+                scopeTargetLabel.textContent = type === 2 ? '适用商品（可搜索、多选）' : '适用类目（可多选）';
+                scopeKeyword.hidden = type !== 2;
+                scopeSearchBtn.hidden = type !== 2;
+                scopeKeyword.placeholder = '按名称搜索商品';
+                selectedTargets.clear();
+                renderSelectedTargets();
+                if (type === 1) {
+                    scopeRequestSequence++;
+                    Shop.clear(scopeTargetList);
+                    return;
+                }
+                loadScopeTargets();
+            }
 
             function pad(value) {
                 return String(value).padStart(2, '0');
@@ -258,6 +438,8 @@
                     nameCell.appendChild(Shop.el('div', 'text-muted small',
                         couponValueText(template) + ' · 满 ' + Shop.money(template.thresholdAmount || 0)
                         + ' 可用'));
+                    nameCell.appendChild(Shop.el('div', 'small coupon-scope-summary',
+                        scopeTypeName(template.scopeType) + '：' + scopeSummary(template)));
                     row.appendChild(nameCell);
 
                     const quantityCell = document.createElement('td');
@@ -367,7 +549,9 @@
                         name: document.getElementById('name').value.trim(),
                         couponType: type,
                         thresholdAmount: Number(document.getElementById('thresholdAmount').value || 0),
-                        scopeType: 1,
+                        scopeType: Number(scopeType.value),
+                        targetIds: Number(scopeType.value) === 1
+                            ? [] : Array.from(selectedTargets.keys()),
                         totalQuantity: Number(document.getElementById('totalQuantity').value),
                         perUserLimit: Number(document.getElementById('perUserLimit').value),
                         receiveStartTime: receiveStart.toISOString(),
@@ -378,6 +562,9 @@
                     };
                     if (!payload.name) {
                         throw new Error('请填写优惠券名称');
+                    }
+                    if (payload.scopeType !== 1 && payload.targetIds.length === 0) {
+                        throw new Error('请至少选择一个适用' + (payload.scopeType === 2 ? '商品' : '类目'));
                     }
                     if (type === 1) {
                         payload.discountAmount = Number(document.getElementById('discountAmount').value);
@@ -404,6 +591,7 @@
                     form.reset();
                     initDates();
                     toggleFields();
+                    toggleScopeFields();
                     await loadTemplates();
                 } catch (error) {
                     if (error.status !== 401) {
@@ -417,6 +605,14 @@
 
             couponType.addEventListener('change', toggleFields);
             validityType.addEventListener('change', toggleFields);
+            scopeType.addEventListener('change', toggleScopeFields);
+            scopeSearchBtn.addEventListener('click', loadScopeTargets);
+            scopeKeyword.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    loadScopeTargets();
+                }
+            });
             listStatusFilter.addEventListener('change', loadTemplates);
             form.addEventListener('submit', createTemplate);
 

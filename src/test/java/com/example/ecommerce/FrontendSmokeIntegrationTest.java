@@ -54,9 +54,15 @@ class FrontendSmokeIntegrationTest {
 
     @Test
     void couponCenterAndAdminCouponPagesAreServed() throws Exception {
-        assertThat(getUtf8("/coupon-center.html")).contains("领券中心", "/coupon/available");
-        assertThat(getUtf8("/admin-coupon.html")).contains("优惠券管理", "/admin/coupon/templates");
+        assertThat(getUtf8("/coupon-center.html")).contains("领券中心", "/coupon/available",
+                "scopeNames", "指定商品", "指定类目");
+        assertThat(getUtf8("/admin-coupon.html")).contains("优惠券管理", "/admin/coupon/templates",
+                "id=\"scopeType\"", "id=\"scopeTargetList\"", "id=\"scopeKeyword\"",
+                "/product/admin/page", "/category/admin/list", "targetIds", "scopeSummary");
+        assertThat(getUtf8("/checkout.html")).contains("couponScopeLabel", "scopeNames",
+                "适用范围：", "已按所选优惠券试算");
         assertThat(getUtf8("/common.js")).contains("coupon-center.html", "admin-coupon.html");
+        assertThat(getUtf8("/common.css")).contains(".scope-target-list", ".scope-target-item");
     }
 
     @Test

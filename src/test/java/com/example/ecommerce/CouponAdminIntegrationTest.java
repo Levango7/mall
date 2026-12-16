@@ -97,17 +97,101 @@ class CouponAdminIntegrationTest {
                         .content(objectMapper.writeValueAsString(missingDiscount)))
                 .andExpect(status().isBadRequest());
 
-        Map<String, Object> scoped = templatePayload("指定商品券", 100, 10, 10, 1);
-        scoped.put("scopeType", 2);
+        Map<String, Object> missingTargets = templatePayload("未选商品券", 100, 10, 10, 1);
+        missingTargets.put("scopeType", 2);
         mockMvc.perform(post("/api/admin/coupon/templates").session(adminSession)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(scoped)))
+                        .content(objectMapper.writeValueAsString(missingTargets)))
                 .andExpect(status().isBadRequest());
+
+        Map<String, Object> unknownTarget = templatePayload("失效商品券", 100, 10, 10, 1);
+        unknownTarget.put("scopeType", 2);
+        unknownTarget.put("targetIds", java.util.Collections.singletonList(99999999L));
+        mockMvc.perform(post("/api/admin/coupon/templates").session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(unknownTarget)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("不存在或已删除")));
 
         JsonNode created = createTemplate(adminSession, templatePayload("状态校验券", 0, 5, 10, 1));
         mockMvc.perform(put("/api/admin/coupon/templates/{id}/status", created.path("id").asLong())
                         .session(adminSession).param("status", "9"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void adminCreatesProductAndCategoryScopedTemplatesWithNamedTargets() throws Exception {
+        User admin = createAdmin("coupon-admin-scope");
+        MockHttpSession adminSession = sessionFor(admin);
+        Long productId = jdbcTemplate.queryForObject("SELECT id FROM product ORDER BY id LIMIT 1", Long.class);
+        Integer categoryId = jdbcTemplate.queryForObject(
+                "SELECT category_id FROM product WHERE id = ?", Integer.class, productId);
+        String productName = jdbcTemplate.queryForObject(
+                "SELECT name FROM product WHERE id = ?", String.class, productId);
+        String categoryName = jdbcTemplate.queryForObject(
+                "SELECT name FROM category WHERE id = ?", String.class, categoryId);
+
+        Map<String, Object> productPayload = templatePayload("指定商品券", 0, 8, 10, 1);
+        productPayload.put("scopeType", 2);
+        // 重复 ID 应去重，避免唯一键冲突
+        productPayload.put("targetIds", java.util.Arrays.asList(productId, productId));
+        JsonNode productCoupon = createTemplate(adminSession, productPayload);
+        long productTemplateId = productCoupon.path("id").asLong();
+        org.assertj.core.api.Assertions.assertThat(productCoupon.path("scopeNames").get(0).asText())
+                .isEqualTo(productName);
+        org.assertj.core.api.Assertions.assertThat(productCoupon.path("missingScopeCount").asInt()).isZero();
+        org.assertj.core.api.Assertions.assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM coupon_scope WHERE template_id = ?", Integer.class,
+                productTemplateId)).isEqualTo(1);
+
+        Map<String, Object> categoryPayload = templatePayload("指定类目券", 0, 6, 10, 1);
+        categoryPayload.put("scopeType", 3);
+        categoryPayload.put("targetIds", java.util.Collections.singletonList(categoryId));
+        JsonNode categoryCoupon = createTemplate(adminSession, categoryPayload);
+        long categoryTemplateId = categoryCoupon.path("id").asLong();
+        org.assertj.core.api.Assertions.assertThat(categoryCoupon.path("scopeNames").get(0).asText())
+                .isEqualTo(categoryName);
+
+        mockMvc.perform(get("/api/admin/coupon/templates").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[?(@.id == " + productTemplateId + ")].scopeNames[0]")
+                        .value(productName))
+                .andExpect(jsonPath("$.data[?(@.id == " + categoryTemplateId + ")].scopeNames[0]")
+                        .value(categoryName));
+
+        User buyer = createUser("coupon-buyer-scope");
+        MockHttpSession buyerSession = sessionFor(buyer);
+        mockMvc.perform(get("/api/coupon/available").session(buyerSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[?(@.id == " + productTemplateId + ")].scopeNames[0]")
+                        .value(productName));
+    }
+
+    @Test
+    void allScopeIgnoresTargetIdsAndReportsMissingHistoricalTargets() throws Exception {
+        User admin = createAdmin("coupon-admin-history-scope");
+        MockHttpSession adminSession = sessionFor(admin);
+        Map<String, Object> allPayload = templatePayload("全场券忽略目标", 0, 5, 10, 1);
+        allPayload.put("targetIds", java.util.Arrays.asList(99999999L, null));
+        JsonNode allCoupon = createTemplate(adminSession, allPayload);
+        long allTemplateId = allCoupon.path("id").asLong();
+        org.assertj.core.api.Assertions.assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM coupon_scope WHERE template_id = ?", Integer.class,
+                allTemplateId)).isZero();
+
+        Long productId = jdbcTemplate.queryForObject("SELECT id FROM product ORDER BY id LIMIT 1", Long.class);
+        Map<String, Object> productPayload = templatePayload("历史商品范围", 0, 5, 10, 1);
+        productPayload.put("scopeType", 2);
+        productPayload.put("targetIds", java.util.Collections.singletonList(productId));
+        long templateId = createTemplate(adminSession, productPayload).path("id").asLong();
+        jdbcTemplate.update("INSERT INTO coupon_scope (template_id, scope_type, target_id, create_time)"
+                + " VALUES (?, 2, 99999999, CURRENT_TIMESTAMP)", templateId);
+
+        mockMvc.perform(get("/api/admin/coupon/templates").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.id == " + templateId + ")].missingScopeCount").value(1));
     }
 
     @Test

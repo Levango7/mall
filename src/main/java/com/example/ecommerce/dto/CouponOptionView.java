@@ -2,6 +2,7 @@ package com.example.ecommerce.dto;
 
 import java.math.BigDecimal;
 import java.util.Date;
+import java.util.List;
 
 /** 试算时单个可用优惠券的计算结果 */
 public class CouponOptionView {
@@ -14,6 +15,7 @@ public class CouponOptionView {
     private BigDecimal discountRate;
     private BigDecimal maxDiscountAmount;
     private Integer scopeType;
+    private List<String> scopeNames;
     private String description;
     private Date validStartTime;
     private Date validEndTime;
@@ -39,6 +41,8 @@ public class CouponOptionView {
     public void setMaxDiscountAmount(BigDecimal maxDiscountAmount) { this.maxDiscountAmount = maxDiscountAmount; }
     public Integer getScopeType() { return scopeType; }
     public void setScopeType(Integer scopeType) { this.scopeType = scopeType; }
+    public List<String> getScopeNames() { return scopeNames; }
+    public void setScopeNames(List<String> scopeNames) { this.scopeNames = scopeNames; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
     public Date getValidStartTime() { return validStartTime; }

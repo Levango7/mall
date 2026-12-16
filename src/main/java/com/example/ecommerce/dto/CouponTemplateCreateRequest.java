@@ -8,6 +8,7 @@ import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.Date;
+import java.util.List;
 
 /** 管理员创建优惠券模板请求 */
 public class CouponTemplateCreateRequest {
@@ -33,6 +34,10 @@ public class CouponTemplateCreateRequest {
     @Min(value = 1, message = "适用范围不合法")
     @Max(value = 3, message = "适用范围不合法")
     private Integer scopeType;
+
+    /** scopeType=2/3 时的商品 ID 或类目 ID 集合；全场券忽略该字段 */
+    @Size(max = 100, message = "适用范围最多选择 100 个目标")
+    private List<Long> targetIds;
 
     @NotNull(message = "发行总量不能为空")
     @Min(value = 0, message = "发行总量不能小于 0")
@@ -80,6 +85,8 @@ public class CouponTemplateCreateRequest {
     public void setMaxDiscountAmount(BigDecimal maxDiscountAmount) { this.maxDiscountAmount = maxDiscountAmount; }
     public Integer getScopeType() { return scopeType; }
     public void setScopeType(Integer scopeType) { this.scopeType = scopeType; }
+    public List<Long> getTargetIds() { return targetIds; }
+    public void setTargetIds(List<Long> targetIds) { this.targetIds = targetIds; }
     public Integer getTotalQuantity() { return totalQuantity; }
     public void setTotalQuantity(Integer totalQuantity) { this.totalQuantity = totalQuantity; }
     public Integer getPerUserLimit() { return perUserLimit; }
