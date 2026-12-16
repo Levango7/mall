@@ -6,6 +6,7 @@
         <result column="name" property="name"/>
         <result column="sort_no" property="sortNo"/>
         <result column="status" property="status"/>
+        <result column="product_count" property="productCount"/>
         <result column="create_time" property="createTime"/>
         <result column="update_time" property="updateTime"/>
     </resultMap>
@@ -15,7 +16,11 @@
     </select>
 
     <select id="findAll" resultMap="categoryMap">
-        SELECT * FROM category ORDER BY sort_no, id
+        SELECT c.*, COUNT(p.id) AS product_count
+        FROM category c
+        LEFT JOIN product p ON p.category_id = c.id
+        GROUP BY c.id, c.name, c.sort_no, c.status, c.create_time, c.update_time
+        ORDER BY c.sort_no, c.id
     </select>
 
     <select id="findById" resultMap="categoryMap">

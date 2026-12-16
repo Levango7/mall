@@ -1,5 +1,7 @@
 package com.example.ecommerce.entity;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.io.Serializable;
 import java.util.Date;
 
@@ -9,6 +11,8 @@ public class Category implements Serializable {
     private String name;
     private Integer sortNo;
     private Integer status; // 0: 停用, 1: 启用
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Long productCount; // 商品数，仅管理端列表查询返回
     private Date createTime;
     private Date updateTime;
 
@@ -20,6 +24,8 @@ public class Category implements Serializable {
     public void setSortNo(Integer sortNo) { this.sortNo = sortNo; }
     public Integer getStatus() { return status; }
     public void setStatus(Integer status) { this.status = status; }
+    public Long getProductCount() { return productCount; }
+    public void setProductCount(Long productCount) { this.productCount = productCount; }
     public Date getCreateTime() { return createTime; }
     public void setCreateTime(Date createTime) { this.createTime = createTime; }
     public Date getUpdateTime() { return updateTime; }

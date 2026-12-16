@@ -55,6 +55,7 @@ class CategoryProductIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(5))
                 .andExpect(jsonPath("$.data[0].name").value("手机数码"))
+                .andExpect(jsonPath("$.data[0].productCount").doesNotExist())
                 .andExpect(jsonPath("$.data[4].name").value("智能穿戴"));
     }
 
@@ -102,6 +103,18 @@ class CategoryProductIntegrationTest {
                 .andExpect(jsonPath("$.data.length()").value(5));
 
         Long productId = insertProduct("分类占用测试商品", categoryId, 1);
+        String adminListResponse = mockMvc.perform(get("/api/category/admin/list").session(adminSession))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long productCount = -1;
+        for (com.fasterxml.jackson.databind.JsonNode categoryNode : objectMapper.readTree(adminListResponse)
+                .path("data")) {
+            if (categoryNode.path("id").asLong() == categoryId) {
+                productCount = categoryNode.path("productCount").asLong();
+            }
+        }
+        assertThat(productCount).isEqualTo(1);
+
         mockMvc.perform(delete("/api/category/delete/{id}", categoryId).session(adminSession))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CATEGORY_IN_USE"));

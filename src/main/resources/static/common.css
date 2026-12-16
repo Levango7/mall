@@ -21,6 +21,23 @@ body {
     color: #495057;
 }
 
+.admin-nav .nav-text {
+    white-space: nowrap;
+}
+
+@media (min-width: 1400px) {
+    .navbar-expand-xxl .navbar-nav .nav-link {
+        padding-right: 0.45rem;
+        padding-left: 0.45rem;
+        font-size: 0.9rem;
+        white-space: nowrap;
+    }
+
+    .navbar-expand-xxl .navbar-brand {
+        margin-right: 1rem;
+    }
+}
+
 .btn-link.nav-link {
     text-decoration: none;
 }
@@ -743,7 +760,8 @@ body {
     font-size: 0.75rem;
 }
 
-.admin-coupon-form {
+.admin-coupon-form,
+.admin-panel {
     border: 1px solid var(--shop-border);
     border-radius: 12px;
     background: #fff;

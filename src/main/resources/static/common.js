@@ -240,7 +240,9 @@
         }
         clearElement(mount);
 
-        const nav = createElement('nav', 'navbar navbar-expand-xl navbar-light bg-light border-bottom');
+        const isAdmin = user && Number(user.role) === 1;
+        const nav = createElement('nav', 'navbar navbar-light bg-light border-bottom '
+            + (isAdmin ? 'navbar-expand-xxl admin-nav' : 'navbar-expand-xl'));
         const container = createElement('div', 'container');
         const brand = createElement('a', 'navbar-brand d-flex align-items-center gap-2 fw-semibold');
         brand.href = 'index.html';
@@ -276,6 +278,7 @@
         }
         if (user && Number(user.role) === 1) {
             links.push({ key: 'admin-product', href: 'admin-product.html', text: '商品管理' });
+            links.push({ key: 'admin-category', href: 'admin-category.html', text: '分类管理' });
             links.push({ key: 'admin-payment', href: 'admin-payment.html', text: '支付运营' });
             links.push({ key: 'admin-refund', href: 'admin-refund.html', text: '售后工作台' });
             links.push({ key: 'admin-after-sale', href: 'admin-after-sale.html', text: '售后工单' });

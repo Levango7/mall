@@ -62,6 +62,20 @@ class FrontendSmokeIntegrationTest {
     }
 
     @Test
+    void adminCategoryPageAndNavEntryAreServed() throws Exception {
+        String page = getUtf8("/admin-category.html");
+        assertThat(page).contains("分类管理", "requireUser('admin-category')",
+                "只有管理员可以访问分类管理", "/category/admin/list", "/category/add",
+                "/category/update/", "/category/delete/", "CATEGORY_NAME_EXISTS",
+                "CATEGORY_IN_USE", "productCount", "window.confirm", "cancelEditBtn",
+                "该分类下仍有商品，请先调整商品分类");
+        assertThat(getUtf8("/common.js")).contains("admin-category.html", "分类管理",
+                "navbar-expand-xxl");
+        assertThat(getUtf8("/common.css")).contains("navbar-expand-xxl .navbar-nav .nav-link",
+                "white-space: nowrap");
+    }
+
+    @Test
     void addressBookAndCheckoutAddressSelectionAreServed() throws Exception {
         String address = getUtf8("/address.html");
         assertThat(address).contains("地址簿", "/user/address", "设为默认", "保存地址");
