@@ -34,6 +34,18 @@ class FrontendSmokeIntegrationTest {
     }
 
     @Test
+    void hiddenElementsStayHiddenAndCartHasCompactMobileActions() throws Exception {
+        String css = getUtf8("/common.css");
+        assertThat(css).contains("[hidden]", "display: none !important",
+                ".cart-row .cart-actions-col", ".cart-row .cart-quantity-col",
+                ".cart-row .cart-subtotal-col", ".cart-row .cart-delete-col");
+
+        String cart = getUtf8("/cart.html");
+        assertThat(cart).contains("cart-actions-col", "cart-actions", "cart-quantity-col",
+                "cart-subtotal-col", "cart-delete-col");
+    }
+
+    @Test
     void orderPageContainsPaginationAddressRebuyAndShippingContract() throws Exception {
         String order = getUtf8("/order.html");
         assertThat(order).contains("/order/page", "order-countdown", "修改收货信息",

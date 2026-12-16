@@ -277,7 +277,7 @@ $env:DB_PASSWORD = "<你的本地口令>"
 mvn test
 ```
 
-测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；当前全量 164 项测试，覆盖：
+测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；当前全量 165 项测试，覆盖：
 
 - 未登录、普通用户和管理员的接口授权；
 - BCrypt、用户响应脱敏、重复用户名；

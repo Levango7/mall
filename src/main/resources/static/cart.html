@@ -210,14 +210,14 @@
                     infoColumn.appendChild(Shop.el('div', 'text-muted small', '库存 ' + item.stock + ' 件'));
                 }
 
-                const quantityColumn = Shop.el('div', 'col-md-auto');
+                const quantityColumn = Shop.el('div', 'cart-quantity-col');
                 quantityColumn.appendChild(createQuantityControl(item));
 
-                const subtotalColumn = Shop.el('div', 'col-md-2 text-md-end');
+                const subtotalColumn = Shop.el('div', 'text-md-end cart-subtotal-col');
                 subtotalColumn.appendChild(Shop.el('div', 'fw-semibold', Shop.money(rowSubtotal(item))));
                 subtotalColumn.appendChild(Shop.el('div', 'text-muted small', '小计'));
 
-                const deleteColumn = Shop.el('div', 'col-auto');
+                const deleteColumn = Shop.el('div', 'cart-delete-col');
                 const deleteButton = Shop.el('button', 'btn btn-outline-danger btn-sm', '删除');
                 deleteButton.type = 'button';
                 deleteButton.addEventListener('click', function () {
@@ -225,7 +225,12 @@
                 });
                 deleteColumn.appendChild(deleteButton);
 
-                Shop.appendAll(responsive, [checkColumn, imageColumn, infoColumn, quantityColumn, subtotalColumn, deleteColumn]);
+                const actionsColumn = Shop.el('div', 'col-12 col-md-auto cart-actions-col');
+                const actionsRow = Shop.el('div', 'd-flex align-items-center cart-actions');
+                Shop.appendAll(actionsRow, [quantityColumn, subtotalColumn, deleteColumn]);
+                actionsColumn.appendChild(actionsRow);
+
+                Shop.appendAll(responsive, [checkColumn, imageColumn, infoColumn, actionsColumn]);
                 row.appendChild(responsive);
                 return row;
             }
