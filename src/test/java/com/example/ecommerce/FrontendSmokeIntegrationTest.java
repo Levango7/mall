@@ -134,7 +134,8 @@ class FrontendSmokeIntegrationTest {
                 "只有管理员可以访问售后工单", "filterForm", "ticketList", "detailPanel",
                 "/after-sale/tickets/admin", "createTicketRow", "createActionSection",
                 "'approve'", "'reject'", "'complete'", "同意", "拒绝", "标记完成",
-                "拒绝时请填写处理备注", "platformIntervened", "平台介入", "处理备注");
+                "拒绝时请填写处理备注", "platformIntervened", "平台介入", "处理备注",
+                "ticket-info-grid", "@media (max-width: 575.98px)");
         assertThat(getUtf8("/common.js")).contains("admin-after-sale.html", "售后工单");
     }
 

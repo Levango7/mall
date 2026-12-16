@@ -12,6 +12,26 @@
         .ticket-table { font-size: 0.875rem; }
         .ticket-no, .ticket-order-no { word-break: break-all; }
         .ticket-detail { border: 1px solid var(--bs-border-color); border-radius: 0.5rem; padding: 1rem; }
+        .ticket-info-grid dd { overflow-wrap: anywhere; }
+
+        /* 小屏字段上下堆叠，与售后工作台详情保持一致 */
+        @media (max-width: 575.98px) {
+            .ticket-detail { padding: 0.75rem; }
+            .ticket-info-grid dt,
+            .ticket-info-grid dd {
+                flex: 0 0 100%;
+                width: 100%;
+            }
+            .ticket-info-grid dt {
+                margin-bottom: 0.15rem;
+            }
+            .ticket-info-grid dd {
+                margin-bottom: 0.85rem;
+            }
+            .ticket-info-grid dd:last-child {
+                margin-bottom: 0;
+            }
+        }
     </style>
 </head>
 <body>
@@ -342,7 +362,7 @@
                 card.appendChild(Shop.el('div', 'card-header fw-semibold', title));
                 const body = Shop.el('div', 'card-body');
                 const dl = document.createElement('dl');
-                dl.className = 'row mb-0';
+                dl.className = 'row mb-0 ticket-info-grid';
                 fields.forEach(function (field) {
                     const label = Shop.el('dt', field[2] ? 'col-12' : 'col-4 col-lg-3', field[0]);
                     const value = Shop.el('dd', field[2] ? 'col-12' : 'col-8 col-lg-9',
