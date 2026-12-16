@@ -30,7 +30,20 @@ body {
     white-space: nowrap;
 }
 
+.nav-username {
+    max-width: 180px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 @media (min-width: 1400px) {
+    /* 管理员入口较多，导航使用比业务内容区更宽的容器 */
+    .admin-nav .container {
+        max-width: 1400px;
+    }
+
     .navbar-expand-xxl .navbar-nav .nav-link {
         padding-right: 0.45rem;
         padding-left: 0.45rem;

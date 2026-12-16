@@ -4,6 +4,8 @@ import com.example.ecommerce.common.ApiResponse;
 import com.example.ecommerce.common.BusinessException;
 import com.example.ecommerce.common.CurrentUser;
 import com.example.ecommerce.dto.LoginRequest;
+import com.example.ecommerce.dto.PasswordChangeRequest;
+import com.example.ecommerce.dto.ProfileUpdateRequest;
 import com.example.ecommerce.dto.RegisterRequest;
 import com.example.ecommerce.dto.UserView;
 import com.example.ecommerce.entity.User;
@@ -76,7 +78,30 @@ public class UserController {
 
     @GetMapping("/info")
     public ApiResponse<UserView> getUserInfo(HttpSession session) {
-        return ApiResponse.success(UserView.from(CurrentUser.get(session)));
+        return ApiResponse.success(UserView.from(requireLogin(session)));
+    }
+
+    @PutMapping("/profile")
+    public ApiResponse<UserView> updateProfile(@Valid @RequestBody ProfileUpdateRequest request,
+                                               HttpSession session) {
+        User current = requireLogin(session);
+        User updated = userService.updateProfile(current.getId(), request.getEmail(),
+                request.getPhone(), request.getAddress());
+        updated.setPassword(null);
+        session.setAttribute(CurrentUser.SESSION_KEY, updated);
+        return ApiResponse.success(UserView.from(updated));
+    }
+
+    @PutMapping("/password")
+    public ApiResponse<Void> changePassword(@Valid @RequestBody PasswordChangeRequest request,
+                                             HttpServletRequest httpRequest) {
+        User current = requireLogin(httpRequest.getSession(false));
+        userService.changePassword(current.getId(), request.getCurrentPassword(), request.getNewPassword());
+        HttpSession session = httpRequest.getSession(false);
+        if (session != null) {
+            session.invalidate();
+        }
+        return ApiResponse.success();
     }
 
     @PostMapping("/logout")
@@ -86,6 +111,14 @@ public class UserController {
             session.invalidate();
         }
         return ApiResponse.success();
+    }
+
+    private User requireLogin(HttpSession session) {
+        User user = CurrentUser.get(session);
+        if (user == null) {
+            throw BusinessException.unauthorized("请先登录");
+        }
+        return user;
     }
 
     private String resolveClientIp(HttpServletRequest request) {

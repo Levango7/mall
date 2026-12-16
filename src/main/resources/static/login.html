@@ -51,8 +51,11 @@
                 }
             });
 
-            if (new URLSearchParams(window.location.search).get('registered') === '1') {
+            const loginQuery = new URLSearchParams(window.location.search);
+            if (loginQuery.get('registered') === '1') {
                 Shop.showMessage('注册成功，请使用新账号登录', 'success', '#formMessage');
+            } else if (loginQuery.get('passwordChanged') === '1') {
+                Shop.showMessage('密码已修改，请使用新密码重新登录', 'success', '#formMessage');
             }
 
             form.addEventListener('submit', async function (event) {

@@ -273,6 +273,7 @@
             { key: 'coupon-center', href: 'coupon-center.html', text: '领券中心' }
         ];
         if (user) {
+            links.push({ key: 'profile', href: 'profile.html', text: '账号设置' });
             links.push({ key: 'address', href: 'address.html', text: '地址簿' });
             links.push({ key: 'favorites', href: 'favorites.html', text: '收藏夹' });
         }
@@ -299,7 +300,10 @@
         if (user) {
             const userItem = createElement('li', 'nav-item');
             const userText = createElement('span', 'nav-text px-lg-2 py-2 d-inline-flex align-items-center gap-2');
-            userText.appendChild(createElement('span', null, '你好，' + (user.username || '用户')));
+            const username = user.username || '用户';
+            const usernameText = createElement('span', 'nav-username', '你好，' + username);
+            usernameText.title = username;
+            userText.appendChild(usernameText);
             if (Number(user.role) === 1) {
                 userText.appendChild(createElement('span', 'badge text-bg-secondary', '管理员'));
             }

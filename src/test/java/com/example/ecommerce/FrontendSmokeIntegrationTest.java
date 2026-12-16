@@ -88,6 +88,18 @@ class FrontendSmokeIntegrationTest {
     }
 
     @Test
+    void profilePageAndNavigationAreServed() throws Exception {
+        String page = getUtf8("/profile.html");
+        assertThat(page).contains("账号设置", "requireUser('profile')", "/user/profile",
+                "/user/password", "currentPassword", "newPassword", "confirmPassword",
+                "两次输入的新密码不一致", "passwordChanged=1", "修改密码并重新登录");
+        assertThat(getUtf8("/common.js")).contains("profile.html", "账号设置", "nav-username");
+        assertThat(getUtf8("/common.css")).contains(".nav-username", "text-overflow: ellipsis",
+                ".admin-nav .container", "max-width: 1400px");
+        assertThat(getUtf8("/login.html")).contains("get('passwordChanged')", "密码已修改，请使用新密码重新登录");
+    }
+
+    @Test
     void addressBookAndCheckoutAddressSelectionAreServed() throws Exception {
         String address = getUtf8("/address.html");
         assertThat(address).contains("地址簿", "/user/address", "设为默认", "保存地址");

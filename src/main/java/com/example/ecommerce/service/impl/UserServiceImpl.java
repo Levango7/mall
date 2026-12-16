@@ -45,4 +45,35 @@ public class UserServiceImpl implements UserService {
     public void update(User user) {
         userMapper.update(user);
     }
+
+    @Override
+    public User updateProfile(Long userId, String email, String phone, String address) {
+        User stored = requireUser(userId);
+        stored.setEmail(email == null ? null : email.trim());
+        stored.setPhone(phone == null ? null : phone.trim());
+        stored.setAddress(address == null ? null : address.trim());
+        userMapper.update(stored);
+        return userMapper.findById(userId);
+    }
+
+    @Override
+    public void changePassword(Long userId, String currentPassword, String newPassword) {
+        User stored = requireUser(userId);
+        if (!passwordEncoder.matches(currentPassword, stored.getPassword())) {
+            throw BusinessException.badRequest("当前密码不正确");
+        }
+        if (passwordEncoder.matches(newPassword, stored.getPassword())) {
+            throw BusinessException.badRequest("新密码不能与当前密码相同");
+        }
+        stored.setPassword(passwordEncoder.encode(newPassword));
+        userMapper.update(stored);
+    }
+
+    private User requireUser(Long userId) {
+        User stored = userMapper.findById(userId);
+        if (stored == null) {
+            throw BusinessException.notFound("用户不存在");
+        }
+        return stored;
+    }
 }
