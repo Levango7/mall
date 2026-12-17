@@ -385,6 +385,12 @@ class AfterSaleRefundIntegrationTest {
                 .andExpect(jsonPath("$.data.items[0].netAmount").value(180.00))
                 .andExpect(jsonPath("$.data.items[0].refundableQuantity").value(2))
                 .andExpect(jsonPath("$.data.items[0].refundableAmount").value(180.00));
+
+        jdbcTemplate.update("UPDATE \"order\" SET status = 3, complete_time = ? WHERE id = ?",
+                new Date(System.currentTimeMillis() - 24L * 60 * 60 * 1000), orderId);
+        mockMvc.perform(get("/api/order/detail/{id}", orderId).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refundDeadline").isNotEmpty());
     }
 
     @Test
@@ -448,16 +454,30 @@ class AfterSaleRefundIntegrationTest {
                 "image/png", new byte[]{1, 2, 3});
         RefundAttachmentView uploaded = refundAttachmentService.upload(
                 buyer.getId(), false, refundNo, image);
-        assertThat(uploaded.getFileUrl()).startsWith("/uploads/refund/").endsWith(".png");
+        String expectedUrl = "api/refund/" + refundNo + "/attachments/" + uploaded.getId() + "/file";
+        assertThat(uploaded.getFileUrl()).isEqualTo(expectedUrl);
+        String storedUrl = jdbcTemplate.queryForObject(
+                "SELECT file_url FROM refund_attachment WHERE id = ?", String.class, uploaded.getId());
         Path stored = Paths.get(attachmentDir).toAbsolutePath().normalize()
-                .resolve(uploaded.getFileUrl().substring("/uploads/refund/".length()));
+                .resolve(storedUrl.substring("/uploads/refund/".length()));
         assertThat(Files.exists(stored)).isTrue();
-        assertThat(refundAttachmentService.list(buyer.getId(), false, refundNo)).hasSize(1);
+        assertThat(refundAttachmentService.list(buyer.getId(), false, refundNo))
+                .singleElement()
+                .extracting(RefundAttachmentView::getFileUrl).isEqualTo(expectedUrl);
+        RefundAttachmentService.AttachmentContent content = refundAttachmentService.download(
+                buyer.getId(), false, refundNo, uploaded.getId());
+        assertThat(content.contentType()).isEqualTo("image/png");
+        assertThat(content.fileName()).isEqualTo("proof.png");
+        assertThat(content.contentLength()).isEqualTo(3L);
 
         BusinessException notOwner = catchThrowableOfType(
                 () -> refundAttachmentService.list(other.getId(), false, refundNo),
                 BusinessException.class);
         assertThat(notOwner.getCode()).isEqualTo("NOT_FOUND");
+        BusinessException notOwnerDownload = catchThrowableOfType(
+                () -> refundAttachmentService.download(other.getId(), false, refundNo, uploaded.getId()),
+                BusinessException.class);
+        assertThat(notOwnerDownload.getCode()).isEqualTo("NOT_FOUND");
         BusinessException notOwnerUpload = catchThrowableOfType(
                 () -> refundAttachmentService.upload(other.getId(), false, refundNo, image),
                 BusinessException.class);
@@ -501,13 +521,34 @@ class AfterSaleRefundIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.fileName").value("api-proof.pdf"))
                 .andExpect(jsonPath("$.data.fileUrl").value(
-                        org.hamcrest.Matchers.startsWith("/uploads/refund/")))
+                        org.hamcrest.Matchers.startsWith("api/refund/" + refundNo + "/attachments/")))
                 .andReturn().getResponse().getContentAsString();
         long attachmentId = objectMapper.readTree(uploadBody).path("data").path("id").asLong();
 
         mockMvc.perform(get("/api/refund/{refundNo}/attachments", refundNo).session(buyerSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(1));
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].fileUrl").value(
+                        "api/refund/" + refundNo + "/attachments/" + attachmentId + "/file"));
+
+        mockMvc.perform(get("/api/refund/{refundNo}/attachments/{attachmentId}/file",
+                        refundNo, attachmentId).session(buyerSession))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().string("Content-Type", "application/pdf"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .content().bytes(new byte[]{1, 2, 3}));
+        mockMvc.perform(get("/api/refund/{refundNo}/attachments/{attachmentId}/file",
+                        refundNo, attachmentId).session(otherSession))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/refund/{refundNo}/attachments/{attachmentId}/file",
+                        refundNo, attachmentId))
+                .andExpect(status().isUnauthorized());
+        // 旧公开静态路径不再暴露售后凭证
+        mockMvc.perform(get("/uploads/refund/{refundId}/any.png", 1))
+                .andExpect(status().isNotFound());
 
         mockMvc.perform(get("/api/refund/{refundNo}/audit-logs", refundNo).session(buyerSession))
                 .andExpect(status().isOk())

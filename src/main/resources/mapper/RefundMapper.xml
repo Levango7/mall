@@ -68,6 +68,24 @@
         WHERE payment_id = #{paymentId} AND status = 2
     </select>
 
+    <select id="sumReservedAmountsByPaymentIds" resultType="java.util.HashMap">
+        SELECT payment_id AS "paymentId", COALESCE(SUM(amount), 0) AS "amount"
+        FROM refund
+        WHERE payment_id IN
+        <foreach collection="paymentIds" item="paymentId" open="(" separator="," close=")">#{paymentId}</foreach>
+          AND status IN (0, 1, 2, 6, 7)
+        GROUP BY payment_id
+    </select>
+
+    <select id="sumSuccessAmountsByPaymentIds" resultType="java.util.HashMap">
+        SELECT payment_id AS "paymentId", COALESCE(SUM(amount), 0) AS "amount"
+        FROM refund
+        WHERE payment_id IN
+        <foreach collection="paymentIds" item="paymentId" open="(" separator="," close=")">#{paymentId}</foreach>
+          AND status = 2
+        GROUP BY payment_id
+    </select>
+
     <select id="findByUserId" resultMap="refundMap">
         SELECT <include refid="refundColumns"/> FROM refund
         WHERE user_id = #{userId} ORDER BY create_time DESC, id DESC

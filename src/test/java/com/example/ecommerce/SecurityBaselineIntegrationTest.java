@@ -134,6 +134,35 @@ class SecurityBaselineIntegrationTest {
     }
 
     @Test
+    void missingRoutesAndWrongMethodsReturnJsonErrorsAndAssetsAreCacheable() throws Exception {
+        mockMvc.perform(get("/not-exists-page.html"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        MockHttpSession session = new MockHttpSession();
+        String token = fetchCsrf(session);
+        mockMvc.perform(post("/api/product/list").session(session)
+                        .header(CsrfTokenRepository.HEADER_NAME, token))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+        mockMvc.perform(post("/api/user/login").session(session)
+                        .header(CsrfTokenRepository.HEADER_NAME, token)
+                        .contentType(MediaType.TEXT_PLAIN).content("not-json"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+
+        mockMvc.perform(get("/vendor/bootstrap.min.css"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "public, max-age=604800"));
+        mockMvc.perform(get("/common.css"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "public, max-age=3600"));
+        mockMvc.perform(get("/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Cache-Control"));
+    }
+
+    @Test
     void repeatedLoginFailuresAreLockedAndSuccessClearsCounter() throws Exception {
         String lockedUser = "login-locked";
         createUser(lockedUser);

@@ -50,6 +50,12 @@
         SELECT <include refid="paymentColumns"/> FROM payment WHERE payment_no = #{paymentNo}
     </select>
 
+    <select id="findByPaymentNos" resultMap="paymentMap">
+        SELECT <include refid="paymentColumns"/> FROM payment
+        WHERE payment_no IN
+        <foreach collection="paymentNos" item="paymentNo" open="(" separator="," close=")">#{paymentNo}</foreach>
+    </select>
+
     <select id="findByPaymentNoForUpdate" resultMap="paymentMap">
         SELECT <include refid="paymentColumns"/> FROM payment WHERE payment_no = #{paymentNo} FOR UPDATE
     </select>
@@ -67,11 +73,28 @@
         LIMIT 1
     </select>
 
+    <select id="findReusableByOrderIds" resultMap="paymentMap">
+        SELECT <include refid="paymentColumns"/> FROM payment
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">#{orderId}</foreach>
+          AND status = 0
+          AND (expire_time IS NULL OR expire_time &gt; CURRENT_TIMESTAMP)
+        ORDER BY order_id, id DESC
+    </select>
+
     <select id="findSuccessByOrderId" resultMap="paymentMap">
         SELECT <include refid="paymentColumns"/> FROM payment
         WHERE order_id = #{orderId} AND status = 1
         ORDER BY id DESC
         LIMIT 1
+    </select>
+
+    <select id="findSuccessByOrderIds" resultMap="paymentMap">
+        SELECT <include refid="paymentColumns"/> FROM payment
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">#{orderId}</foreach>
+          AND status = 1
+        ORDER BY order_id, id DESC
     </select>
 
     <select id="findSuccessByOrderIdForUpdate" resultMap="paymentMap">

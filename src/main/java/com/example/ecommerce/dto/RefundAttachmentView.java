@@ -16,12 +16,13 @@ public class RefundAttachmentView {
     private String uploaderRoleText;
     private Date createTime;
 
-    public static RefundAttachmentView from(RefundAttachment attachment) {
+    public static RefundAttachmentView from(RefundAttachment attachment, String refundNo) {
         RefundAttachmentView view = new RefundAttachmentView();
         view.id = attachment.getId();
         view.refundId = attachment.getRefundId();
         view.fileName = attachment.getFileName();
-        view.fileUrl = attachment.getFileUrl();
+        // 凭证统一经鉴权接口读取，不再暴露可匿名访问的静态文件地址
+        view.fileUrl = "api/refund/" + refundNo + "/attachments/" + attachment.getId() + "/file";
         view.fileType = attachment.getFileType();
         view.fileSize = attachment.getFileSize();
         view.uploaderRole = attachment.getUploaderRole();

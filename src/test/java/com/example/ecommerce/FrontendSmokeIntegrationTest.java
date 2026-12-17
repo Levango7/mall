@@ -42,7 +42,21 @@ class FrontendSmokeIntegrationTest {
 
         String cart = getUtf8("/cart.html");
         assertThat(cart).contains("cart-actions-col", "cart-actions", "cart-quantity-col",
-                "cart-subtotal-col", "cart-delete-col");
+                "cart-subtotal-col", "cart-delete-col",
+                "removeInvalidBtn", "batchDeleteBtn", "clearCartBtn",
+                "/cart/invalid", "/cart/batch", "/cart/clear", "/cart/update/sku",
+                "切换规格", "skuSpec", "chooseSku");
+    }
+
+    @Test
+    void loginSupportsSafeRedirectBackAndOrderDeadlinesComeFromOrderPayload() throws Exception {
+        String common = getUtf8("/common.js");
+        assertThat(common).contains("?redirect=", "currentRelativeUrl", "loginUrl: loginUrl");
+        String login = getUtf8("/login.html");
+        assertThat(login).contains("safeRedirectTarget", "index.html", "redirect");
+        String order = getUtf8("/order.html");
+        assertThat(order).contains("order.refundDeadline")
+                .doesNotContain("'/refund/order/'");
     }
 
     @Test

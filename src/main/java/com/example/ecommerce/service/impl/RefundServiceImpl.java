@@ -57,6 +57,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -585,7 +586,7 @@ public class RefundServiceImpl implements RefundService {
     @Override
     public List<RefundView> list(Long userId, boolean admin) {
         List<Refund> refunds = admin ? refundMapper.findAll() : refundMapper.findByUserId(userId);
-        return refunds.stream().map(refund -> toView(refund, admin)).collect(Collectors.toList());
+        return toViews(refunds, admin);
     }
 
     @Override
@@ -618,6 +619,84 @@ public class RefundServiceImpl implements RefundService {
 
     private RefundView toView(Refund refund) {
         return toView(refund, false);
+    }
+
+    /** 批量组装售后列表：订单、支付单、已退/占用金额、明细与买家信息各一次查询，避免 N+1 */
+    private List<RefundView> toViews(List<Refund> refunds, boolean includeBuyer) {
+        if (refunds == null || refunds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<Long> orderIds = refunds.stream().map(Refund::getOrderId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<String> paymentNos = refunds.stream().map(Refund::getPaymentNo)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> paymentIds = refunds.stream().map(Refund::getPaymentId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> refundIds = refunds.stream().map(Refund::getId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> userIds = includeBuyer
+                ? refunds.stream().map(Refund::getUserId).filter(Objects::nonNull).collect(Collectors.toSet())
+                : Collections.emptySet();
+
+        Map<Long, Order> orders = new HashMap<>();
+        if (!orderIds.isEmpty()) {
+            for (Order order : orderMapper.findByIds(orderIds)) {
+                orders.put(order.getId(), order);
+            }
+        }
+        Map<String, Payment> payments = new HashMap<>();
+        if (!paymentNos.isEmpty()) {
+            for (Payment payment : paymentMapper.findByPaymentNos(paymentNos)) {
+                payments.put(payment.getPaymentNo(), payment);
+            }
+        }
+        Map<Long, BigDecimal> successByPayment = new HashMap<>();
+        Map<Long, BigDecimal> reservedByPayment = new HashMap<>();
+        if (!paymentIds.isEmpty()) {
+            for (Map<String, Object> row : refundMapper.sumSuccessAmountsByPaymentIds(paymentIds)) {
+                putPaymentMoney(successByPayment, row, "amount");
+            }
+            for (Map<String, Object> row : refundMapper.sumReservedAmountsByPaymentIds(paymentIds)) {
+                putPaymentMoney(reservedByPayment, row, "amount");
+            }
+        }
+        Map<Long, List<RefundItem>> itemsByRefund = new HashMap<>();
+        if (!refundIds.isEmpty()) {
+            for (RefundItem item : refundItemMapper.findByRefundIds(refundIds)) {
+                itemsByRefund.computeIfAbsent(item.getRefundId(), key -> new ArrayList<>()).add(item);
+            }
+        }
+        Map<Long, User> users = new HashMap<>();
+        if (includeBuyer && !userIds.isEmpty()) {
+            for (User user : userMapper.findByIds(userIds)) {
+                users.put(user.getId(), user);
+            }
+        }
+
+        return refunds.stream().map(refund -> {
+            Payment payment = payments.get(refund.getPaymentNo());
+            BigDecimal success = money(successByPayment.get(refund.getPaymentId()));
+            BigDecimal reserved = money(reservedByPayment.get(refund.getPaymentId()));
+            RefundView view = RefundView.from(refund, orders.get(refund.getOrderId()),
+                    payment, success, reserved);
+            if (Boolean.TRUE.equals(refund.getItemized())) {
+                view.setItems(itemsByRefund.getOrDefault(refund.getId(), Collections.emptyList())
+                        .stream().map(RefundItemView::from).collect(Collectors.toList()));
+            }
+            if (includeBuyer) {
+                User buyer = users.get(refund.getUserId());
+                view.setBuyerUsername(buyer == null ? null : buyer.getUsername());
+            }
+            return view;
+        }).collect(Collectors.toList());
+    }
+
+    private void putPaymentMoney(Map<Long, BigDecimal> target, Map<String, Object> row, String field) {
+        Object idValue = row.get("paymentId");
+        Object amountValue = row.get(field);
+        if (idValue != null && amountValue != null) {
+            target.put(((Number) idValue).longValue(), new BigDecimal(amountValue.toString()));
+        }
     }
 
     private RefundView toView(Refund refund, boolean includeBuyer) {

@@ -15,7 +15,12 @@ import com.example.ecommerce.dto.PlatformInterventionRequest;
 import com.example.ecommerce.entity.User;
 import com.example.ecommerce.service.RefundAttachmentService;
 import com.example.ecommerce.service.RefundService;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -28,6 +33,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @RestController
@@ -151,6 +157,24 @@ public class RefundController {
         User user = CurrentUser.get(session);
         return ApiResponse.success(refundAttachmentService.list(
                 user.getId(), isAdmin(user), refundNo));
+    }
+
+    @GetMapping("/{refundNo}/attachments/{attachmentId}/file")
+    public ResponseEntity<Resource> attachmentFile(@PathVariable String refundNo,
+                                                   @PathVariable Long attachmentId,
+                                                   HttpSession session) {
+        User user = CurrentUser.get(session);
+        RefundAttachmentService.AttachmentContent content = refundAttachmentService.download(
+                user.getId(), isAdmin(user), refundNo, attachmentId);
+        ContentDisposition disposition = ContentDisposition.inline()
+                .filename(content.fileName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(content.contentType()))
+                .contentLength(content.contentLength())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .cacheControl(CacheControl.noStore())
+                .body(content.resource());
     }
 
     @DeleteMapping("/{refundNo}/attachments/{attachmentId}")

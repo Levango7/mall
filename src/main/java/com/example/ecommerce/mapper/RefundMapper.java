@@ -5,6 +5,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 
 @Mapper
@@ -21,6 +22,14 @@ public interface RefundMapper {
 
     /** 已退款成功金额合计 */
     BigDecimal sumSuccessAmountByPaymentId(@Param("paymentId") Long paymentId);
+
+    /** 批量统计多个支付单的占用额度（paymentId -> amount） */
+    List<java.util.Map<String, Object>> sumReservedAmountsByPaymentIds(
+            @Param("paymentIds") Collection<Long> paymentIds);
+
+    /** 批量统计多个支付单的已成功退款金额（paymentId -> amount） */
+    List<java.util.Map<String, Object>> sumSuccessAmountsByPaymentIds(
+            @Param("paymentIds") Collection<Long> paymentIds);
 
     List<Refund> findByUserId(@Param("userId") Long userId);
 

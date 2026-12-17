@@ -87,6 +87,11 @@ services:
       DB_NAME: ${DB_NAME:-ecommerce}
       DB_USER: ${DB_USER:-ecommerce}
       DB_PASSWORD: ${DB_PASSWORD:?请在 .env 中配置 DB_PASSWORD}
+      DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-20}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-5}
+      DB_POOL_CONNECTION_TIMEOUT_MS: ${DB_POOL_CONNECTION_TIMEOUT_MS:-3000}
+      DB_POOL_IDLE_TIMEOUT_MS: ${DB_POOL_IDLE_TIMEOUT_MS:-600000}
+      DB_POOL_MAX_LIFETIME_MS: ${DB_POOL_MAX_LIFETIME_MS:-1800000}
       # Redis 8.12.2：共享 Session、商品缓存、布隆过滤器与登录限流
       REDIS_HOST: redis
       REDIS_PORT: "6379"

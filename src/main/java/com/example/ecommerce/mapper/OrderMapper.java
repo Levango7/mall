@@ -5,12 +5,14 @@ import com.example.ecommerce.entity.Order;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 
 @Mapper
 public interface OrderMapper {
     Order findById(Long id);
+    List<Order> findByIds(@Param("ids") Collection<Long> ids);
     Order findByIdForUpdate(Long id);
     Order findByUserIdAndId(@Param("userId") Long userId, @Param("id") Long id);
     Order findByIdempotencyKey(@Param("userId") Long userId, @Param("idempotencyKey") String idempotencyKey);

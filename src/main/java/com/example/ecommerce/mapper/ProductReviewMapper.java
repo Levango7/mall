@@ -42,6 +42,9 @@ public interface ProductReviewMapper {
             @Param("orderItemIds") Collection<Long> orderItemIds,
             @Param("userId") Long userId);
 
+    /** 批量查询订单明细对应的评价（订单明细全局唯一，无需再按用户过滤） */
+    List<ProductReview> findByOrderItemIds(@Param("orderItemIds") Collection<Long> orderItemIds);
+
     List<ProductReviewView> findPageByProductId(@Param("productId") Long productId,
                                                 @Param("offset") int offset,
                                                 @Param("limit") int limit);

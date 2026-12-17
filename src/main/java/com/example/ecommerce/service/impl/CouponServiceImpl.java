@@ -144,9 +144,20 @@ public class CouponServiceImpl implements CouponService {
             throw BusinessException.unauthorized("请先登录");
         }
         List<CouponTemplate> templates = couponTemplateMapper.findActiveInReceiveWindow();
-        Map<Long, List<CouponScope>> scopes = loadScopes(templates.stream()
-                .map(CouponTemplate::getId).collect(Collectors.toList()));
+        List<Long> templateIds = templates.stream()
+                .map(CouponTemplate::getId).collect(Collectors.toList());
+        Map<Long, List<CouponScope>> scopes = loadScopes(templateIds);
         ScopeNames scopeNames = loadScopeNames(scopes);
+        Map<Long, Integer> claimedByTemplate = new HashMap<>();
+        if (!templateIds.isEmpty()) {
+            for (Map<String, Object> row : userCouponMapper.countByTemplateIdsAndUserId(templateIds, userId)) {
+                Object idValue = row.get("templateId");
+                Object countValue = row.get("claimed");
+                if (idValue != null && countValue != null) {
+                    claimedByTemplate.put(((Number) idValue).longValue(), ((Number) countValue).intValue());
+                }
+            }
+        }
         List<CouponTemplateView> result = new ArrayList<>();
         for (CouponTemplate template : templates) {
             CouponTemplateView view = CouponTemplateView.from(template);
@@ -154,7 +165,7 @@ public class CouponServiceImpl implements CouponService {
                     scopes.getOrDefault(template.getId(), Collections.emptyList()), scopeNames);
             int issued = template.getIssuedQuantity() == null ? 0 : template.getIssuedQuantity();
             int total = template.getTotalQuantity() == null ? 0 : template.getTotalQuantity();
-            int claimed = userCouponMapper.countByTemplateIdAndUserId(template.getId(), userId);
+            int claimed = claimedByTemplate.getOrDefault(template.getId(), 0);
             int remaining = Math.max(total - issued, 0);
             view.setClaimedByUser(claimed);
             view.setRemainingQuantity(remaining);

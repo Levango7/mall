@@ -6,7 +6,9 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 @Mapper
 public interface UserCouponMapper {
@@ -18,6 +20,10 @@ public interface UserCouponMapper {
     UserCoupon findByOrderIdAndStatusForUpdate(@Param("orderId") Long orderId, @Param("status") int status);
     int countByTemplateIdAndUserId(@Param("templateId") Long templateId,
                                    @Param("userId") Long userId);
+    /** 批量统计用户在各券模板下已领取数量（templateId -> claimed） */
+    List<Map<String, Object>> countByTemplateIdsAndUserId(
+            @Param("templateIds") Collection<Long> templateIds,
+            @Param("userId") Long userId);
     /** 查询用户当前可用的优惠券（未使用且在有效期内） */
     List<UserCoupon> findAvailableByUserId(Long userId);
     /** 我的优惠券列表（含模板展示信息） */

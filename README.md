@@ -140,6 +140,8 @@ java -jar target\e-commerce-1.0-SNAPSHOT.jar
 |---|---|---|
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | `localhost` / `5432` / `ecommerce` | 数据库地址 |
 | `DB_USER` / `DB_PASSWORD` | `ecommerce` / 无（必填） | 数据库账号口令 |
+| `DB_POOL_MAX_SIZE` / `DB_POOL_MIN_IDLE` | `20` / `5` | HikariCP 连接池上限与最小空闲连接（按实例内存与数据库 `max_connections` 调整） |
+| `DB_POOL_CONNECTION_TIMEOUT_MS` / `DB_POOL_IDLE_TIMEOUT_MS` / `DB_POOL_MAX_LIFETIME_MS` | `3000` / `600000` / `1800000` | 获取连接超时、空闲回收与连接最大存活时间 |
 | `SERVER_PORT` | `8080` | 服务端口 |
 | `APP_PAYMENT_PROVIDER` | `auto` | `auto` 启用凭证完整的真实渠道；也可设为 `alipay`、`wechat`、`douyin`、`mock` 或逗号分隔列表。显式列出的渠道缺凭证会启动失败 |
 | `APP_PAYMENT_DEFAULT_PROVIDER` | 空 | 默认渠道；`auto` 下优先支付宝，否则取第一个已启用渠道 |
@@ -189,10 +191,17 @@ java -jar target\e-commerce-1.0-SNAPSHOT.jar
 
 ## 数据库与迁移
 
-- 迁移脚本位于 `src/main/resources/db/migration/`：`V1__init_schema.sql`（用户、商品、订单、订单项、购物车、支付单、回调审计表）、`V2__seed_products.sql`（8 条演示商品并修正序列）、`V3__refund.sql`（退款单）、`V4__partial_refund.sql`（允许多笔成功退款，仅限制一笔在途）、`V5__order_timeout_index.sql`（超时关单扫描索引）、`V6__payment_ops.sql`（异常支付单人工处理字段与对账索引）、`V7__sku_and_coupon.sql`（商品规格、SKU、优惠券模板/用户券/范围/事件表）、`V8__order_shipping_and_soft_delete.sql`（订单物流、完成时间、软删除与分页索引）、`V9__seed_coupon_templates.sql`（4 张演示优惠券）、`V10__category_and_address.sql`（商品分类与用户地址簿）、`V11__after_sale_refund.sql`（明细优惠分摊/累计退款、订单退款模式、退货字段与 `refund_item`）与 `V12__after_sale_evidence_and_audit.sql`（售后凭证与操作审计日志）。
+- 迁移脚本位于 `src/main/resources/db/migration/`：`V1__init_schema.sql`（用户、商品、订单、订单项、购物车、支付单、回调审计表）、`V2__seed_products.sql`（8 条演示商品并修正序列）、`V3__refund.sql`（退款单）、`V4__partial_refund.sql`（允许多笔成功退款，仅限制一笔在途）、`V5__order_timeout_index.sql`（超时关单扫描索引）、`V6__payment_ops.sql`（异常支付单人工处理字段与对账索引）、`V7__sku_and_coupon.sql`（商品规格、SKU、优惠券模板/用户券/范围/事件表）、`V8__order_shipping_and_soft_delete.sql`（订单物流、完成时间、软删除与分页索引）、`V9__seed_coupon_templates.sql`（4 张演示优惠券）、`V10__category_and_address.sql`（商品分类与用户地址簿）、`V11__after_sale_refund.sql`（明细优惠分摊/累计退款、订单退款模式、退货字段与 `refund_item`）、`V12__after_sale_evidence_and_audit.sql`（售后凭证与操作审计日志）、`V13__local_product_images.sql` / `V14__demo_product_images.sql`（商品图片本地化）、`V15__product_review.sql`（商品评价）、`V16__product_favorite.sql`（收藏夹）、`V17__refund_platform_intervention.sql`（平台介入）、`V18__after_sale_ticket.sql`（换货/维修工单）、`V19__review_reply.sql`（商家回复）与 `V20__query_indexes_and_search.sql`（`pg_trgm` 模糊检索扩展、商品/订单/退款/支付/评价/购物车查询组合与部分索引）。
 - V11 按历史订单明细原价占比一次性回填优惠分摊；无法还原当时的券适用范围，因此仅作为历史数据的最佳近似。已有退款的订单固定为金额兼容模式，不反推明细；历史成功退款单的 `stock_restored` 回填为 `TRUE`，避免迁移后重复回补。
-- 已应用的迁移不要修改；当前需要继续变更时新增 `V13__*.sql`。校验和不匹配时测试库可直接重建。
+- 已应用的迁移不要修改；当前需要继续变更时新增 `V21__*.sql`。校验和不匹配时测试库可直接重建。
 - 旧版 `schema.sql`、`data.sql`、`init.sql` 已由 Flyway 接管并删除。
+
+## 性能优化
+
+- **数据库索引与检索**：V20 引入 `pg_trgm` 与 GIN 索引优化商品/评价关键字模糊搜索；为商品列表排序、未删除订单分页、购物车、退款、支付、评价管理列表补充组合/部分索引。
+- **消除 N+1 查询**：订单分页/列表批量加载退款占用、评价与可用支付单；退款列表批量加载订单、支付单、已退/占用金额、明细与买家信息；领券中心批量统计各券已领数量；管理端经营概览将 17 次独立 `COUNT` 合并为 1 次聚合查询。
+- **连接池与传输**：HikariCP 连接池默认上限 20/最小空闲 5（可用 `DB_POOL_*` 调整，避免超过 PostgreSQL `max_connections`）；静态图片/第三方库缓存 7 天、`common.css/js` 缓存 1 小时，售后凭证接口强制 `no-store`；前端响应式表格仅处理新增行并缓存表头，避免每次刷新重复扫描全部单元格。
+- **网关层**：Nginx 1.30.9 启用 HTTP/2、upstream keepalive 长连接、gzip 与分级超时（见部署章节）。
 
 ## 切换到真实支付宝沙箱
 
@@ -363,7 +372,7 @@ $env:DB_PASSWORD = "<你的本地口令>"
 mvn test
 ```
 
-测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；基线测试不依赖外部 Redis 与 RabbitMQ（关闭 Redis 缓存/限流并排除 Redis Session 自动配置、关闭消息队列）。当前全量 194 项测试（另有 6 项真实 Redis 与 3 项真实 RabbitMQ 4.4.2 集成用例默认跳过：本地 Redis 监听 16379 后设置 `REDIS_TEST_ENABLED=true`；本地 RabbitMQ 监听 5672、账号 `ecommerce/ecommerce_rabbit_2026` 后设置 `RABBIT_TEST_ENABLED=true`），覆盖：
+测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；基线测试不依赖外部 Redis 与 RabbitMQ（关闭 Redis 缓存/限流并排除 Redis Session 自动配置、关闭消息队列）。当前全量 196 项测试（另有 6 项真实 Redis 与 3 项真实 RabbitMQ 4.4.2 集成用例默认跳过：本地 Redis 监听 16379 后设置 `REDIS_TEST_ENABLED=true`；本地 RabbitMQ 监听 5672、账号 `ecommerce/ecommerce_rabbit_2026` 后设置 `RABBIT_TEST_ENABLED=true`），覆盖：
 
 - 未登录、普通用户和管理员的接口授权；
 - BCrypt、用户响应脱敏、重复用户名，以及当前用户资料更新、原密码校验、改密后会话失效；
@@ -391,9 +400,10 @@ mvn test
 - 平台介入：状态限制、归属校验、原因校验、重复申请冲突与管理员可见；
 - 售后工单：申请归属/订单状态/数量校验、同一明细唯一在途、取消与再次申请、管理员同意/拒绝/完成、平台介入一次性与分页筛选；
 - 明细退款试算/超数量/跨订单/模式冲突、7 天售后窗口、退货物流与确认收货、部分退款尾差、整单返券、库存回补与重复通知幂等；
-- 售后凭证上传/列表/删除、非本人拒绝、状态限制与文件清理，售后时间线覆盖申请/拒绝/审批/退货/收货/渠道结果及操作人；
+- 售后凭证上传/列表/删除、鉴权读取（本人或管理员，未登录 401、非本人 404）、旧公开静态路径 404、状态限制与文件清理，售后时间线覆盖申请/拒绝/审批/退货/收货/渠道结果及操作人；
 - 管理员售后工作台：买家用户名可见性、买家数据隔离、页面/导航/操作契约、筛选分页与审批收货同步操作；
-- 前端页面冒烟：商品搜索/分类/价格区间/排序/分页、商品详情/SKU、地址簿与结算选地址、管理端经营概览、商品/SKU 配置与分类维护、结算选券、订单分页/倒计时/改地址/再次购买/物流/明细售后与退货操作、售后凭证与进度入口、领券中心与我的优惠券、管理端评价管理（含商家回复）与券管理契约标记；
+- 前端页面冒烟：商品搜索/分类/价格区间/排序/分页、商品详情/SKU、地址簿与结算选地址、管理端经营概览、商品/SKU 配置与分类维护、结算选券、订单分页/倒计时/改地址/再次购买/物流/明细售后与退货操作（含订单接口直接返回退款截止时间）、售后凭证与进度入口、购物车规格展示/切换规格/批量删除/清理失效/清空、登录后安全回跳原页面、领券中心与我的优惠券、管理端评价管理（含商家回复）与券管理契约标记；
+- 统一异常与静态资源：不存在路径 JSON 404、方法不支持 405、内容类型不支持 415，静态资源 `Cache-Control` 缓存头与凭证接口 `no-store`；
 - Redis 降级：Redis 不可达时应用启动、商品/分类/SKU 读取回源 PostgreSQL 且数据不陈旧、登录限流回退本地内存；真实 Redis 8.12.2 用例覆盖商品/分类缓存与提交后失效、布隆过滤器拦截不存在 ID、空结果短缓存、热点 Key 互斥重建、Lua 原子限流（含登录接口 429）；
 - RabbitMQ 降级与真实 Broker：RabbitMQ 不可达时应用启动、发送失败不抛异常且退避跳过、数据库扫描兜底仍可用；真实 RabbitMQ 4.4.2 用例覆盖拓扑声明、持久化延迟消息 TTL、TTL+DLX 路由消费关单与幂等重投、毒消息进入死信队列。
 
@@ -413,7 +423,7 @@ mvn test
 }
 ```
 
-HTTP 状态码：400 参数错误、401 未登录、403 无权限、404 资源不存在或不可见、409 业务状态冲突。
+HTTP 状态码：400 参数错误、401 未登录、403 无权限、404 资源不存在或不可见、405 方法不支持、409 业务状态冲突、415 内容类型不支持。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -498,8 +508,9 @@ HTTP 状态码：400 参数错误、401 未登录、403 无权限、404 资源�
 | GET | `/api/refund/list` | 退款单列表；管理员可查看全部并返回 `buyerUsername` |
 | GET | `/api/refund/detail?refundNo=` | 退款单详情；管理员额外返回买家用户名 |
 | GET | `/api/refund/{refundNo}/audit-logs` | 售后操作时间线；买家仅限本人 |
-| POST | `/api/refund/{refundNo}/attachments` | 上传凭证（multipart 字段 `file`，仅待审批，最多 5 个） |
-| GET | `/api/refund/{refundNo}/attachments` | 查看凭证列表 |
+| POST | `/api/refund/{refundNo}/attachments` | 上传凭证（multipart 字段 `file`，仅待审批，最多 5 个，单文件最大 5MB） |
+| GET | `/api/refund/{refundNo}/attachments` | 查看凭证列表；`fileUrl` 指向鉴权读取接口 |
+| GET | `/api/refund/{refundNo}/attachments/{attachmentId}/file` | 鉴权读取凭证文件（仅买家本人或管理员；`Cache-Control: no-store`，不再暴露公开静态目录） |
 | DELETE | `/api/refund/{refundNo}/attachments/{attachmentId}` | 删除凭证并清理本地文件 |
 | GET | `/api/admin/payment/list` | 管理员：支付单查询（状态/渠道/关键字） |
 | GET | `/api/admin/payment/detail?paymentNo=` | 管理员：支付单详情与回调审计 |

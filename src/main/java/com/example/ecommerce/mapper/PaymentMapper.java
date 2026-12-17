@@ -6,12 +6,15 @@ import com.example.ecommerce.dto.PaymentProviderSummary;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 
 @Mapper
 public interface PaymentMapper {
     Payment findByPaymentNo(@Param("paymentNo") String paymentNo);
+
+    List<Payment> findByPaymentNos(@Param("paymentNos") Collection<String> paymentNos);
 
     Payment findByPaymentNoForUpdate(@Param("paymentNo") String paymentNo);
 
@@ -20,8 +23,14 @@ public interface PaymentMapper {
 
     Payment findReusableByOrderId(@Param("orderId") Long orderId);
 
+    /** 批量查询多个订单当前可用的待支付单，便于订单列表一次性组装支付信息 */
+    List<Payment> findReusableByOrderIds(@Param("orderIds") Collection<Long> orderIds);
+
     /** 查询订单的成功支付单（一个订单最多一笔） */
     Payment findSuccessByOrderId(@Param("orderId") Long orderId);
+
+    /** 批量查询多个订单的成功支付单 */
+    List<Payment> findSuccessByOrderIds(@Param("orderIds") Collection<Long> orderIds);
 
     /** 申请退款时锁定订单对应的成功支付单；不存在时返回 null */
     Payment findSuccessByOrderIdForUpdate(@Param("orderId") Long orderId);

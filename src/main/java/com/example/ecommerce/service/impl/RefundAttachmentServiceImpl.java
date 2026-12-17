@@ -11,6 +11,8 @@ import com.example.ecommerce.service.RefundAttachmentService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -21,9 +23,11 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -33,6 +37,15 @@ public class RefundAttachmentServiceImpl implements RefundAttachmentService {
     private static final Logger log = LoggerFactory.getLogger(RefundAttachmentServiceImpl.class);
     private static final Set<String> ALLOWED_TYPES =
             new HashSet<>(Arrays.asList("jpg", "jpeg", "png", "webp", "pdf"));
+    private static final Map<String, String> CONTENT_TYPES = new HashMap<>();
+
+    static {
+        CONTENT_TYPES.put("jpg", "image/jpeg");
+        CONTENT_TYPES.put("jpeg", "image/jpeg");
+        CONTENT_TYPES.put("png", "image/png");
+        CONTENT_TYPES.put("webp", "image/webp");
+        CONTENT_TYPES.put("pdf", "application/pdf");
+    }
     private static final int MAX_FILE_NAME_LENGTH = 255;
 
     private final RefundMapper refundMapper;
@@ -108,15 +121,39 @@ public class RefundAttachmentServiceImpl implements RefundAttachmentService {
             deleteFileQuietly(attachment.getFileUrl());
             throw ex;
         }
-        return RefundAttachmentView.from(attachment);
+        return RefundAttachmentView.from(attachment, refundNo);
     }
 
     @Override
     public List<RefundAttachmentView> list(Long userId, boolean admin, String refundNo) {
         Refund refund = requireRefund(userId, admin, refundNo);
         return attachmentMapper.findByRefundId(refund.getId()).stream()
-                .map(RefundAttachmentView::from)
+                .map(attachment -> RefundAttachmentView.from(attachment, refundNo))
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    public AttachmentContent download(Long userId, boolean admin, String refundNo, Long attachmentId) {
+        if (attachmentId == null) {
+            throw BusinessException.badRequest("凭证 ID 不能为空");
+        }
+        Refund refund = requireRefund(userId, admin, refundNo);
+        RefundAttachment attachment = attachmentMapper.findByIdAndRefundId(attachmentId, refund.getId());
+        if (attachment == null) {
+            throw BusinessException.notFound("凭证不存在或不属于当前售后单");
+        }
+        Path target = resolveStoredPath(attachment.getFileUrl());
+        if (target == null || !Files.isRegularFile(target)) {
+            throw BusinessException.notFound("凭证文件不存在");
+        }
+        String contentType = CONTENT_TYPES.getOrDefault(attachment.getFileType(), "application/octet-stream");
+        try {
+            Resource resource = new FileSystemResource(target);
+            return new AttachmentContent(attachment.getFileName(), contentType,
+                    Files.size(target), resource);
+        } catch (IOException ex) {
+            throw new IllegalStateException("凭证文件读取失败", ex);
+        }
     }
 
     @Override
@@ -172,11 +209,8 @@ public class RefundAttachmentServiceImpl implements RefundAttachmentService {
     }
 
     private void deleteFileQuietly(String fileUrl) {
-        if (fileUrl == null || !fileUrl.startsWith(urlPrefix + "/")) {
-            return;
-        }
-        Path target = baseDir.resolve(fileUrl.substring(urlPrefix.length() + 1)).normalize();
-        if (!target.startsWith(baseDir)) {
+        Path target = resolveStoredPath(fileUrl);
+        if (target == null) {
             return;
         }
         try {
@@ -184,6 +218,14 @@ public class RefundAttachmentServiceImpl implements RefundAttachmentService {
         } catch (IOException ex) {
             log.warn("售后凭证文件删除失败，需人工清理: path={}", target, ex);
         }
+    }
+
+    private Path resolveStoredPath(String fileUrl) {
+        if (fileUrl == null || !fileUrl.startsWith(urlPrefix + "/")) {
+            return null;
+        }
+        Path target = baseDir.resolve(fileUrl.substring(urlPrefix.length() + 1)).normalize();
+        return target.startsWith(baseDir) ? target : null;
     }
 
     private static String normalizePrefix(String prefix) {

@@ -55,4 +55,24 @@
           AND r.status IN (0, 1, 6, 7)
         GROUP BY ri.order_item_id
     </select>
+    <select id="sumInflightQuantitiesByOrderIds" resultType="java.util.HashMap">
+        SELECT ri.order_item_id AS "orderItemId", COALESCE(SUM(ri.quantity), 0) AS "quantity"
+        FROM refund_item ri
+        JOIN refund r ON r.id = ri.refund_id
+        JOIN order_item oi ON oi.id = ri.order_item_id
+        WHERE oi.order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">#{orderId}</foreach>
+          AND r.status IN (0, 1, 6, 7)
+        GROUP BY ri.order_item_id
+    </select>
+    <select id="sumInflightAmountsByOrderIds" resultType="java.util.HashMap">
+        SELECT ri.order_item_id AS "orderItemId", COALESCE(SUM(ri.refund_amount), 0) AS "amount"
+        FROM refund_item ri
+        JOIN refund r ON r.id = ri.refund_id
+        JOIN order_item oi ON oi.id = ri.order_item_id
+        WHERE oi.order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">#{orderId}</foreach>
+          AND r.status IN (0, 1, 6, 7)
+        GROUP BY ri.order_item_id
+    </select>
 </mapper>

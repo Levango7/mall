@@ -1685,30 +1685,21 @@
                 return requestedOrderId !== null ? loadOrderDetail(requestedOrderId) : loadOrderList();
             }
 
-            /** 列表接口不包含售后截止时间，在订单返回后、渲染前补充资格摘要；失败时不阻断订单展示。 */
+            /** 订单接口已直接返回售后截止时间，直接同步到本地映射，避免逐单再查资格接口。 */
             async function loadRefundDeadlines(orders) {
-                const requestVersion = ++deadlineRequestVersion;
-                if (!currentUser || Number(currentUser.role) === 1 || !Array.isArray(orders)) {
+                deadlineRequestVersion++;
+                if (!Array.isArray(orders)) {
                     return;
                 }
-                const entries = await Promise.all(orders.map(async function (order) {
-                    try {
-                        const eligibility = await Shop.api('/refund/order/'
-                            + encodeURIComponent(order.id) + '/refundable');
-                        return [String(order.id), eligibility && eligibility.deadline];
-                    } catch (error) {
-                        // 单个资格查询失败时保留订单页，提交时由后端最终校验。
-                        return [String(order.id), null];
+                orders.forEach(function (order) {
+                    if (!order || order.id === undefined || order.id === null) {
+                        return;
                     }
-                }));
-                if (requestVersion !== deadlineRequestVersion) {
-                    return;
-                }
-                entries.forEach(function (entry) {
-                    if (entry[1]) {
-                        refundDeadlines[entry[0]] = entry[1];
+                    const key = String(order.id);
+                    if (order.refundDeadline) {
+                        refundDeadlines[key] = order.refundDeadline;
                     } else {
-                        delete refundDeadlines[entry[0]];
+                        delete refundDeadlines[key];
                     }
                 });
             }

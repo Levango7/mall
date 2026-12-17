@@ -49,6 +49,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -72,6 +73,7 @@ public class OrderServiceImpl implements OrderService {
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final long timeoutMinutes;
+    private final long completedRefundDays;
 
     public OrderServiceImpl(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                             ProductMapper productMapper, ProductSkuMapper productSkuMapper,
@@ -85,7 +87,8 @@ public class OrderServiceImpl implements OrderService {
                             OrderTimeoutPublisher orderTimeoutPublisher,
                             PlatformTransactionManager transactionManager,
                             ObjectMapper objectMapper,
-                            @Value("${app.order.timeout-minutes:30}") long timeoutMinutes) {
+                            @Value("${app.order.timeout-minutes:30}") long timeoutMinutes,
+                            @Value("${app.after-sale.completed-days:7}") long completedRefundDays) {
         this.orderMapper = orderMapper;
         this.orderItemMapper = orderItemMapper;
         this.productMapper = productMapper;
@@ -101,6 +104,7 @@ public class OrderServiceImpl implements OrderService {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.objectMapper = objectMapper;
         this.timeoutMinutes = timeoutMinutes;
+        this.completedRefundDays = Math.max(completedRefundDays, 0);
     }
 
     @Override
@@ -450,7 +454,29 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private OrderDetailView toDetail(Order order) {
-        return decorate(OrderDetailView.from(order, orderItemMapper.findByOrderId(order.getId())), order);
+        List<OrderItem> items = orderItemMapper.findByOrderId(order.getId());
+        List<Long> itemIds = items.stream().map(OrderItem::getId)
+                .filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        Map<Long, Integer> inflight = new HashMap<>();
+        for (Map<String, Object> row : refundItemMapper.sumInflightQuantitiesByOrderId(order.getId())) {
+            putQuantity(inflight, row);
+        }
+        Map<Long, BigDecimal> inflightAmounts = new HashMap<>();
+        for (Map<String, Object> row : refundItemMapper.sumInflightAmountsByOrderId(order.getId())) {
+            putAmount(inflightAmounts, row);
+        }
+        Map<Long, ProductReview> reviews = new HashMap<>();
+        if (order.getUserId() != null && !itemIds.isEmpty()) {
+            for (ProductReview review : productReviewMapper.findByOrderItemIdsAndUserId(
+                    itemIds, order.getUserId())) {
+                reviews.put(review.getOrderItemId(), review);
+            }
+        }
+        Payment payment = order.getStatus() != null && order.getStatus() == OrderStatus.PENDING_PAYMENT
+                ? paymentMapper.findReusableByOrderId(order.getId())
+                : paymentMapper.findSuccessByOrderId(order.getId());
+        return decorate(OrderDetailView.from(order, items), order, inflight, inflightAmounts,
+                reviews, payment);
     }
 
     private List<OrderDetailView> toDetails(List<Order> orders) {
@@ -459,35 +485,73 @@ public class OrderServiceImpl implements OrderService {
         }
         List<Long> orderIds = orders.stream().map(Order::getId).collect(Collectors.toList());
         List<OrderItem> allItems = orderItemMapper.findByOrderIds(orderIds);
+        Map<Long, List<OrderItem>> itemsByOrder = allItems.stream()
+                .collect(Collectors.groupingBy(OrderItem::getOrderId));
+        List<Long> allItemIds = allItems.stream().map(OrderItem::getId)
+                .filter(Objects::nonNull).distinct().collect(Collectors.toList());
+
+        // 批量加载在途退款、评价与支付信息，避免订单列表逐单查询（N+1）
+        Map<Long, Integer> inflight = new HashMap<>();
+        Map<Long, BigDecimal> inflightAmounts = new HashMap<>();
+        Map<Long, ProductReview> reviews = new HashMap<>();
+        for (Map<String, Object> row : refundItemMapper.sumInflightQuantitiesByOrderIds(orderIds)) {
+            putQuantity(inflight, row);
+        }
+        for (Map<String, Object> row : refundItemMapper.sumInflightAmountsByOrderIds(orderIds)) {
+            putAmount(inflightAmounts, row);
+        }
+        if (!allItemIds.isEmpty()) {
+            for (ProductReview review : productReviewMapper.findByOrderItemIds(allItemIds)) {
+                reviews.put(review.getOrderItemId(), review);
+            }
+        }
+        Set<Long> pendingOrderIds = orders.stream()
+                .filter(order -> order.getStatus() != null
+                        && order.getStatus() == OrderStatus.PENDING_PAYMENT)
+                .map(Order::getId).collect(Collectors.toSet());
+        Map<Long, Payment> reusablePayments = new HashMap<>();
+        if (!pendingOrderIds.isEmpty()) {
+            for (Payment payment : paymentMapper.findReusableByOrderIds(pendingOrderIds)) {
+                reusablePayments.putIfAbsent(payment.getOrderId(), payment);
+            }
+        }
+        Map<Long, Payment> successPayments = new HashMap<>();
+        for (Payment payment : paymentMapper.findSuccessByOrderIds(orderIds)) {
+            successPayments.putIfAbsent(payment.getOrderId(), payment);
+        }
+
         return orders.stream().map(order -> {
-            List<OrderItem> items = allItems.stream()
-                    .filter(item -> order.getId().equals(item.getOrderId()))
-                    .collect(Collectors.toList());
-            return decorate(OrderDetailView.from(order, items), order);
+            List<OrderItem> items = itemsByOrder.getOrDefault(order.getId(), Collections.emptyList());
+            Payment payment = order.getStatus() != null
+                    && order.getStatus() == OrderStatus.PENDING_PAYMENT
+                    ? reusablePayments.get(order.getId()) : successPayments.get(order.getId());
+            return decorate(OrderDetailView.from(order, items), order, inflight, inflightAmounts,
+                    reviews, payment);
         }).collect(Collectors.toList());
     }
 
-    private OrderDetailView decorate(OrderDetailView view, Order order) {
+    private void putQuantity(Map<Long, Integer> target, Map<String, Object> row) {
+        Object idValue = row.get("orderItemId");
+        if (idValue == null) {
+            return;
+        }
+        Object qtyValue = row.get("quantity");
+        int quantity = qtyValue == null ? 0 : ((Number) qtyValue).intValue();
+        target.put(((Number) idValue).longValue(), quantity);
+    }
+
+    private void putAmount(Map<Long, BigDecimal> target, Map<String, Object> row) {
+        Object idValue = row.get("orderItemId");
+        Object amountValue = row.get("amount");
+        if (idValue != null && amountValue != null) {
+            target.put(((Number) idValue).longValue(), new BigDecimal(amountValue.toString()));
+        }
+    }
+
+    private OrderDetailView decorate(OrderDetailView view, Order order, Map<Long, Integer> inflight,
+                                     Map<Long, BigDecimal> inflightAmounts,
+                                     Map<Long, ProductReview> reviews, Payment payment) {
         if (view.getItems() != null) {
-            Map<Long, Integer> inflight = new HashMap<>();
-            for (Map<String, Object> row : refundItemMapper.sumInflightQuantitiesByOrderId(order.getId())) {
-                Object idValue = row.get("orderItemId");
-                Object qtyValue = row.get("quantity");
-                if (idValue != null) {
-                    Long itemId = ((Number) idValue).longValue();
-                    int quantity = qtyValue == null ? 0 : ((Number) qtyValue).intValue();
-                    inflight.put(itemId, quantity);
-                }
-            }
-            Map<Long, BigDecimal> inflightAmounts = new HashMap<>();
-            for (Map<String, Object> row : refundItemMapper.sumInflightAmountsByOrderId(order.getId())) {
-                Object idValue = row.get("orderItemId");
-                Object amountValue = row.get("amount");
-                if (idValue != null && amountValue != null) {
-                    inflightAmounts.put(((Number) idValue).longValue(),
-                            new BigDecimal(amountValue.toString()));
-                }
-            }
             for (OrderItemView item : view.getItems()) {
                 int occupied = inflight.getOrDefault(item.getId(), 0);
                 BigDecimal occupiedAmount = inflightAmounts.getOrDefault(item.getId(), BigDecimal.ZERO);
@@ -497,25 +561,10 @@ public class OrderServiceImpl implements OrderService {
                 item.setRefundableAmount(item.getRefundableAmount().subtract(occupiedAmount)
                         .max(BigDecimal.ZERO));
             }
-            if (order.getUserId() != null && !view.getItems().isEmpty()) {
-                List<Long> itemIds = new ArrayList<>();
-                for (OrderItemView item : view.getItems()) {
-                    if (item.getId() != null) {
-                        itemIds.add(item.getId());
-                    }
-                }
-                Map<Long, ProductReview> reviews = new HashMap<>();
-                if (!itemIds.isEmpty()) {
-                    for (ProductReview review : productReviewMapper.findByOrderItemIdsAndUserId(
-                            itemIds, order.getUserId())) {
-                        reviews.put(review.getOrderItemId(), review);
-                    }
-                }
-                for (OrderItemView item : view.getItems()) {
-                    ProductReview review = reviews.get(item.getId());
-                    item.setReviewed(review != null);
-                    item.setReviewId(review == null ? null : review.getId());
-                }
+            for (OrderItemView item : view.getItems()) {
+                ProductReview review = reviews.get(item.getId());
+                item.setReviewed(review != null);
+                item.setReviewId(review == null ? null : review.getId());
             }
         }
         Date expireTime = expireTimeOf(order);
@@ -523,13 +572,21 @@ public class OrderServiceImpl implements OrderService {
         if (order.getStatus() != null && order.getStatus() == OrderStatus.PENDING_PAYMENT) {
             long remaining = (expireTime.getTime() - System.currentTimeMillis()) / 1000;
             view.setRemainingSeconds(Math.max(remaining, 0));
-            Payment payment = paymentMapper.findReusableByOrderId(order.getId());
-            view.setPayment(OrderPaymentView.from(payment));
         } else {
             view.setRemainingSeconds(0);
-            view.setPayment(OrderPaymentView.from(paymentMapper.findSuccessByOrderId(order.getId())));
         }
+        view.setPayment(OrderPaymentView.from(payment));
+        view.setRefundDeadline(completedDeadline(order));
         return view;
+    }
+
+    private Date completedDeadline(Order order) {
+        if (order == null || order.getStatus() == null
+                || order.getStatus() != OrderStatus.COMPLETED || order.getCompleteTime() == null) {
+            return null;
+        }
+        return new Date(order.getCompleteTime().getTime()
+                + completedRefundDays * 24L * 60L * 60L * 1000L);
     }
 
     private OrderCreateView createView(Order order) {

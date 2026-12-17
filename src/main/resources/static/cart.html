@@ -21,6 +21,11 @@
         <div id="pageMessage"></div>
 
         <div class="form-card wide p-3 p-md-4">
+            <div class="d-flex flex-wrap justify-content-end gap-2 mb-3">
+                <button class="btn btn-outline-secondary btn-sm" type="button" id="removeInvalidBtn" disabled>清理失效商品</button>
+                <button class="btn btn-outline-danger btn-sm" type="button" id="batchDeleteBtn" disabled>删除选中</button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" id="clearCartBtn" disabled>清空购物车</button>
+            </div>
             <fieldset id="cartFieldset">
                 <legend class="visually-hidden">购物车商品列表</legend>
                 <div id="cartList"></div>
@@ -59,6 +64,9 @@
             const selectionInfo = document.getElementById('selectionInfo');
             const checkoutBtn = document.getElementById('checkoutBtn');
             const checkoutHint = document.getElementById('checkoutHint');
+            const removeInvalidBtn = document.getElementById('removeInvalidBtn');
+            const batchDeleteBtn = document.getElementById('batchDeleteBtn');
+            const clearCartBtn = document.getElementById('clearCartBtn');
 
             let cartItems = [];
             let selectedIds = new Set();
@@ -199,6 +207,18 @@
 
                 const infoColumn = Shop.el('div', 'col');
                 infoColumn.appendChild(Shop.el('div', 'fw-semibold mb-1', item.productName || '商品信息缺失'));
+                if (item.skuSpec) {
+                    const specLine = Shop.el('div', 'text-muted small mb-1', '规格：' + item.skuSpec);
+                    if (item.skuId && item.productId) {
+                        const switchButton = Shop.el('button', 'btn btn-link btn-sm p-0 ms-2 align-baseline', '切换规格');
+                        switchButton.type = 'button';
+                        switchButton.addEventListener('click', function () {
+                            switchSku(item, switchButton);
+                        });
+                        specLine.appendChild(switchButton);
+                    }
+                    infoColumn.appendChild(specLine);
+                }
                 infoColumn.appendChild(Shop.el('div', 'text-muted small mb-1', '单价 ' + Shop.money(item.price)));
                 if (!available) {
                     infoColumn.appendChild(Shop.el(
@@ -274,6 +294,9 @@
                 selectAll.indeterminate = selectedAvailableCount > 0 && selectedAvailableCount < availableItems.length;
                 selectAll.disabled = mutationPending || availableItems.length === 0;
                 checkoutBtn.disabled = mutationPending || selectedAvailableCount === 0;
+                removeInvalidBtn.disabled = mutationPending || unavailableCount === 0;
+                batchDeleteBtn.disabled = mutationPending || selectedAvailableCount === 0;
+                clearCartBtn.disabled = mutationPending || cartItems.length === 0;
 
                 if (unavailableCount > 0) {
                     checkoutHint.textContent = '有 ' + unavailableCount + ' 件失效或库存不足商品，不能参与结算。';
@@ -376,6 +399,137 @@
                     return Shop.api('/cart/delete/' + encodeURIComponent(id), { method: 'DELETE' });
                 }, '商品已删除', button);
             }
+
+            function chooseSku(item, skus) {
+                return new Promise(function (resolve) {
+                    const backdrop = Shop.el('div', 'form-dialog-backdrop');
+                    const dialog = Shop.el('div', 'form-dialog');
+                    dialog.setAttribute('role', 'dialog');
+                    dialog.setAttribute('aria-modal', 'true');
+                    dialog.setAttribute('aria-label', '选择商品规格');
+                    dialog.appendChild(Shop.el('h2', 'h5 mb-3', '选择「' + (item.productName || '商品') + '」的规格'));
+
+                    const select = document.createElement('select');
+                    select.className = 'form-select mb-3';
+                    select.setAttribute('aria-label', '商品规格');
+                    skus.forEach(function (sku) {
+                        const option = document.createElement('option');
+                        option.value = String(sku.id);
+                        const stockText = sku.stock === null || sku.stock === undefined ? '' : '（库存 ' + sku.stock + '）';
+                        option.textContent = (sku.specText || sku.skuCode || ('规格 #' + sku.id))
+                            + '  ' + Shop.money(sku.price) + stockText;
+                        select.appendChild(option);
+                    });
+                    dialog.appendChild(select);
+
+                    const actions = Shop.el('div', 'd-flex justify-content-end gap-2');
+                    const cancel = Shop.el('button', 'btn btn-outline-secondary', '取消');
+                    cancel.type = 'button';
+                    const confirm = Shop.el('button', 'btn btn-primary', '确定切换');
+                    confirm.type = 'button';
+                    Shop.appendAll(actions, [cancel, confirm]);
+                    dialog.appendChild(actions);
+                    backdrop.appendChild(dialog);
+                    document.body.appendChild(backdrop);
+                    select.focus();
+
+                    function close(value) {
+                        backdrop.remove();
+                        resolve(value);
+                    }
+                    cancel.addEventListener('click', function () { close(null); });
+                    confirm.addEventListener('click', function () { close(select.value); });
+                    backdrop.addEventListener('click', function (event) {
+                        if (event.target === backdrop) {
+                            close(null);
+                        }
+                    });
+                });
+            }
+
+            async function switchSku(item, triggerButton) {
+                if (mutationPending || !item || !item.skuId || !item.productId) {
+                    return;
+                }
+                Shop.clearMessages('#pageMessage');
+                try {
+                    const skuView = await Shop.api('/product/' + encodeURIComponent(item.productId) + '/skus');
+                    const skus = (skuView && Array.isArray(skuView.skus) ? skuView.skus : []).filter(function (sku) {
+                        return sku && Number(sku.status) === 1 && Number(sku.id) !== Number(item.skuId);
+                    });
+                    if (skus.length === 0) {
+                        Shop.showMessage('该商品暂无可切换的其他在售规格', 'info', '#pageMessage');
+                        return;
+                    }
+                    const targetSkuId = await chooseSku(item, skus);
+                    if (targetSkuId === null) {
+                        return;
+                    }
+                    runMutation(function () {
+                        return Shop.api('/cart/update/sku', {
+                            method: 'PUT',
+                            params: { cartId: itemId(item), skuId: Number(targetSkuId) }
+                        });
+                    }, '规格已切换', triggerButton);
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                }
+            }
+
+            removeInvalidBtn.addEventListener('click', function () {
+                if (mutationPending) {
+                    return;
+                }
+                const invalidCount = cartItems.filter(function (item) { return !isAvailable(item); }).length;
+                if (invalidCount === 0) {
+                    Shop.showMessage('购物车中没有失效商品', 'info', '#pageMessage');
+                    return;
+                }
+                if (!window.confirm('确定清理 ' + invalidCount + ' 件失效或库存不足的商品吗？')) {
+                    return;
+                }
+                runMutation(function () {
+                    return Shop.api('/cart/invalid', { method: 'DELETE' });
+                }, '失效商品已清理', removeInvalidBtn);
+            });
+
+            batchDeleteBtn.addEventListener('click', function () {
+                if (mutationPending) {
+                    return;
+                }
+                const ids = cartItems.filter(function (item) {
+                    return isAvailable(item) && selectedIds.has(itemId(item));
+                }).map(itemId);
+                if (ids.length === 0) {
+                    Shop.showMessage('请先勾选要删除的商品', 'warning', '#pageMessage');
+                    return;
+                }
+                if (!window.confirm('确定删除选中的 ' + ids.length + ' 件商品吗？')) {
+                    return;
+                }
+                selectedIds.clear();
+                runMutation(function () {
+                    return Shop.api('/cart/batch', {
+                        method: 'DELETE',
+                        params: { cartIds: ids.join(',') }
+                    });
+                }, '选中商品已删除', batchDeleteBtn);
+            });
+
+            clearCartBtn.addEventListener('click', function () {
+                if (mutationPending || cartItems.length === 0) {
+                    return;
+                }
+                if (!window.confirm('确定清空购物车吗？此操作不可撤销。')) {
+                    return;
+                }
+                selectedIds.clear();
+                runMutation(function () {
+                    return Shop.api('/cart/clear', { method: 'DELETE' });
+                }, '购物车已清空', clearCartBtn);
+            });
 
             selectAll.addEventListener('change', function () {
                 if (mutationPending) {

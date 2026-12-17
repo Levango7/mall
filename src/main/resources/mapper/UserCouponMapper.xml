@@ -64,6 +64,15 @@
         SELECT COUNT(*) FROM user_coupon WHERE template_id = #{templateId} AND user_id = #{userId}
     </select>
 
+    <select id="countByTemplateIdsAndUserId" resultType="java.util.HashMap">
+        SELECT template_id AS "templateId", COUNT(*) AS "claimed"
+        FROM user_coupon
+        WHERE user_id = #{userId}
+          AND template_id IN
+          <foreach collection="templateIds" item="templateId" open="(" separator="," close=")">#{templateId}</foreach>
+        GROUP BY template_id
+    </select>
+
     <select id="findAvailableByUserId" resultMap="userCouponMap">
         SELECT * FROM user_coupon
         WHERE user_id = #{userId}

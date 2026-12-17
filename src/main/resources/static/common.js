@@ -84,8 +84,17 @@
         return /(?:^|\/)(?:login|register)\.html$/i.test(window.location.pathname);
     }
 
-    function loginUrl() {
-        return basePath + 'login.html';
+    function currentRelativeUrl() {
+        const path = window.location.pathname || '';
+        if (!path || /(?:^|\/)(?:login|register)\.html$/i.test(path)) {
+            return '';
+        }
+        return path + (window.location.search || '');
+    }
+
+    function loginUrl(includeRedirect) {
+        const target = includeRedirect === false ? '' : currentRelativeUrl();
+        return basePath + 'login.html' + (target ? '?redirect=' + encodeURIComponent(target) : '');
     }
 
     function redirectToLogin() {
@@ -94,7 +103,7 @@
         }
         redirectingToLogin = true;
         userState = null;
-        window.location.replace(loginUrl());
+        window.location.replace(loginUrl(true));
     }
 
     function errorMessageForStatus(status) {
@@ -586,25 +595,36 @@
             if (table.classList.contains('order-items-table')) {
                 return;
             }
-            const headers = Array.prototype.map.call(
-                table.querySelectorAll('thead th'),
-                function (header) { return header.textContent.trim(); }
-            );
-            if (headers.length < 2) {
-                return;
-            }
-            table.classList.add('responsive-cards');
-            table.querySelectorAll('tbody tr').forEach(function (row) {
-                const cells = row.querySelectorAll('td');
-                if (cells.length < 2) {
+            // 缓存表头并标记已处理行，避免每次列表刷新都重复扫描全部单元格
+            let headers = table._responsiveHeaders;
+            if (headers === undefined) {
+                headers = Array.prototype.map.call(
+                    table.querySelectorAll('thead th'),
+                    function (header) { return header.textContent.trim(); }
+                );
+                if (headers.length < 2) {
+                    table._responsiveHeaders = false;
                     return;
                 }
-                Array.prototype.forEach.call(cells, function (cell, index) {
-                    const label = headers[index];
-                    if (label && !cell.dataset.label) {
-                        cell.dataset.label = label;
-                    }
-                });
+                table._responsiveHeaders = headers;
+                table.classList.add('responsive-cards');
+            } else if (headers === false) {
+                return;
+            }
+            table.querySelectorAll('tbody tr').forEach(function (row) {
+                if (row.dataset.responsiveApplied === '1') {
+                    return;
+                }
+                const cells = row.querySelectorAll('td');
+                if (cells.length >= 2) {
+                    Array.prototype.forEach.call(cells, function (cell, index) {
+                        const label = headers[index];
+                        if (label && !cell.dataset.label) {
+                            cell.dataset.label = label;
+                        }
+                    });
+                }
+                row.dataset.responsiveApplied = '1';
             });
         });
     }
@@ -656,6 +676,7 @@
         initNav: initNav,
         requireUser: requireUser,
         redirectToLogin: redirectToLogin,
+        loginUrl: loginUrl,
         showMessage: showMessage,
         reportError: reportError,
         clearMessages: clearMessages,

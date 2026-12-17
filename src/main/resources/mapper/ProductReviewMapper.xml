@@ -81,6 +81,14 @@
         </foreach>
     </select>
 
+    <select id="findByOrderItemIds" resultMap="reviewMap">
+        SELECT <include refid="reviewColumns"/> FROM product_review
+        WHERE order_item_id IN
+        <foreach collection="orderItemIds" item="orderItemId" open="(" separator="," close=")">
+            #{orderItemId}
+        </foreach>
+    </select>
+
     <select id="findPageByProductId" resultMap="reviewViewMap">
         SELECT r.id, r.order_item_id, r.product_id, r.rating, r.content, r.anonymous,
                CASE WHEN r.anonymous THEN '匿名用户'

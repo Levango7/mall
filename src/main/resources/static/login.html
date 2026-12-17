@@ -58,6 +58,17 @@
                 Shop.showMessage('密码已修改，请使用新密码重新登录', 'success', '#formMessage');
             }
 
+            function safeRedirectTarget() {
+                const target = loginQuery.get('redirect') || '';
+                // 仅允许站内相对路径，避免开放重定向；不跳回登录/注册页防止循环
+                if (!target || target.charAt(0) !== '/' || target.charAt(1) === '/'
+                        || target.indexOf('\\') >= 0
+                        || /(?:^|\/)(?:login|register)\.html(?:[?#]|$)/i.test(target)) {
+                    return 'index.html';
+                }
+                return target;
+            }
+
             form.addEventListener('submit', async function (event) {
                 event.preventDefault();
                 if (submitButton.dataset.busy === '1') {
@@ -81,7 +92,7 @@
                     }
                     succeeded = true;
                     submitButton.textContent = '登录成功';
-                    window.location.replace('index.html');
+                    window.location.replace(safeRedirectTarget());
                 } catch (error) {
                     Shop.reportError(error, '#formMessage');
                 } finally {

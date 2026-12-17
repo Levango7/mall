@@ -26,6 +26,7 @@ public class OrderDetailView {
     private Date shipTime;
     private Date completeTime;
     private Date expireTime;
+    private Date refundDeadline;
     private long remainingSeconds;
     private OrderPaymentView payment;
     private Date createTime;
@@ -77,6 +78,8 @@ public class OrderDetailView {
     public Date getCompleteTime() { return completeTime; }
     public Date getExpireTime() { return expireTime; }
     public void setExpireTime(Date expireTime) { this.expireTime = expireTime; }
+    public Date getRefundDeadline() { return refundDeadline; }
+    public void setRefundDeadline(Date refundDeadline) { this.refundDeadline = refundDeadline; }
     public long getRemainingSeconds() { return remainingSeconds; }
     public void setRemainingSeconds(long remainingSeconds) { this.remainingSeconds = remainingSeconds; }
     public OrderPaymentView getPayment() { return payment; }
