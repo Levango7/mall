@@ -70,6 +70,18 @@ class FrontendSmokeIntegrationTest {
     }
 
     @Test
+    void adminDashboardPageAndNavEntryAreServed() throws Exception {
+        String page = getUtf8("/admin-dashboard.html");
+        assertThat(page).contains("经营概览", "requireUser('admin-dashboard')",
+                "只有管理员可以访问经营概览", "/admin/dashboard", "id=\"refreshButton\"",
+                "createTodoCard", "createStatCard", "createLowStockCard", "createRecentOrdersCard",
+                "待发货订单", "待审批退款", "待商家收货", "待处理工单", "异常支付单", "待回复评价",
+                "低库存商品", "最近订单", "订单状态分布", "dashboard-todo", "dashboard-table",
+                "dashboard-order-no");
+        assertThat(getUtf8("/common.js")).contains("admin-dashboard.html", "工作台");
+    }
+
+    @Test
     void adminReviewPageAndNavEntryAreServed() throws Exception {
         String page = getUtf8("/admin-review.html");
         assertThat(page).contains("评价管理", "requireUser('admin-review')",

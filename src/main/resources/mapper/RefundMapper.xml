@@ -81,6 +81,10 @@
         SELECT COUNT(*) FROM refund WHERE order_id = #{orderId} AND status IN (0, 1, 6, 7)
     </select>
 
+    <select id="countByStatus" resultType="long">
+        SELECT COUNT(*) FROM refund WHERE status = #{status}
+    </select>
+
     <insert id="insert" parameterType="com.example.ecommerce.entity.Refund"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO refund (refund_no, payment_id, payment_no, order_id, user_id, provider, amount,

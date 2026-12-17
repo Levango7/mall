@@ -49,4 +49,7 @@ public interface ProductReviewMapper {
     long countByProductId(@Param("productId") Long productId);
 
     BigDecimal averageRatingByProductId(@Param("productId") Long productId);
+
+    /** 统计公开展示且尚未得到商家回复的评价数 */
+    long countUnrepliedVisible();
 }

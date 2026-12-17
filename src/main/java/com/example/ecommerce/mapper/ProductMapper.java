@@ -30,6 +30,12 @@ public interface ProductMapper {
     void delete(Long id);
     int updateStatus(@Param("id") Long id, @Param("status") Integer status);
 
+    /** 统计在售且库存不高于阈值的低库存商品数 */
+    long countLowStock(@Param("threshold") int threshold);
+
+    /** 查询在售低库存商品，按库存升序 */
+    List<Product> findLowStock(@Param("threshold") int threshold, @Param("limit") int limit);
+
     /** 多规格商品维护 SKU 后回写展示价格与汇总库存 */
     int updateSkuAggregate(@Param("id") Long id,
                            @Param("price") BigDecimal price,

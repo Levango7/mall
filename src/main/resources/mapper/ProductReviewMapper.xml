@@ -144,6 +144,11 @@
         <include refid="adminReviewWhere"/>
     </select>
 
+    <select id="countUnrepliedVisible" resultType="long">
+        SELECT COUNT(*) FROM product_review
+        WHERE status = 1 AND (reply_content IS NULL OR btrim(reply_content) = '')
+    </select>
+
     <select id="findAdminPage" resultMap="adminReviewViewMap">
         <include refid="adminReviewSelect"/>
         <include refid="adminReviewWhere"/>

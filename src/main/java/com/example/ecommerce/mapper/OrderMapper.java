@@ -1,5 +1,6 @@
 package com.example.ecommerce.mapper;
 
+import com.example.ecommerce.dto.DashboardOrderView;
 import com.example.ecommerce.entity.Order;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -21,6 +22,8 @@ public interface OrderMapper {
     List<Order> findPageAll(@Param("status") Integer status, @Param("userIdFilter") Long userIdFilter,
                             @Param("offset") int offset, @Param("limit") int limit);
     long countAll(@Param("status") Integer status, @Param("userIdFilter") Long userIdFilter);
+    /** 经营概览：最近订单（含买家用户名） */
+    List<DashboardOrderView> findRecentForDashboard(@Param("limit") int limit);
     /** 查询创建时间早于截止时间的待支付订单，用于超时关单扫描 */
     List<Long> findExpiredPendingOrderIds(@Param("expireBefore") Date expireBefore,
                                           @Param("limit") int limit);

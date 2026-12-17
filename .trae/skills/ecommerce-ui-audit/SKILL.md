@@ -66,6 +66,7 @@ Common options:
 | `address` | user | `address.html` |
 | `profile` | user | `profile.html` |
 | `payment` | user | `payment.html?paymentNo=<prepared payment>` |
+| `admin-dashboard` | admin | `admin-dashboard.html` |
 | `admin-product` | admin | `admin-product.html` |
 | `admin-category` | admin | `admin-category.html` |
 | `admin-review` | admin | `admin-review.html` |

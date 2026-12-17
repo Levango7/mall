@@ -54,6 +54,18 @@
         <include refid="pageWhere"/>
     </select>
 
+    <select id="countLowStock" resultType="long">
+        SELECT COUNT(*) FROM product
+        WHERE status = 1 AND stock &lt;= #{threshold}
+    </select>
+
+    <select id="findLowStock" resultMap="productMap">
+        SELECT * FROM product
+        WHERE status = 1 AND stock &lt;= #{threshold}
+        ORDER BY stock ASC, id ASC
+        LIMIT #{limit}
+    </select>
+
     <insert id="insert" parameterType="com.example.ecommerce.entity.Product"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO product (name, description, price, stock, image, category_id, status, has_sku, create_time, update_time)

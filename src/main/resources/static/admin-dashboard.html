@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>经营概览 - 青屿商城</title>
+    <link rel="icon" type="image/svg+xml" href="brand/hean-favicon.svg">
+    <link rel="apple-touch-icon" href="brand/hean-icon-192.png">
+    <link rel="stylesheet" href="vendor/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <style>
+        .dashboard-todo {
+            display: flex;
+            flex-direction: column;
+            gap: 0.15rem;
+            height: 100%;
+            padding: 0.85rem 0.95rem;
+            border: 1px solid var(--shop-border);
+            border-radius: 0.75rem;
+            background: #fff;
+            color: inherit;
+            text-decoration: none;
+            box-shadow: 0 2px 10px rgba(33, 37, 41, 0.04);
+            overflow-wrap: anywhere;
+        }
+
+        .dashboard-todo:hover,
+        .dashboard-todo:focus-visible {
+            border-color: var(--bs-primary, #0d6efd);
+            color: inherit;
+        }
+
+        .dashboard-todo-count {
+            font-size: 1.6rem;
+            font-weight: 600;
+            line-height: 1.15;
+        }
+
+        .dashboard-todo.is-clear .dashboard-todo-count {
+            color: var(--shop-muted);
+        }
+
+        .dashboard-card {
+            height: 100%;
+        }
+
+        .dashboard-stat-value {
+            font-size: 1.45rem;
+            font-weight: 600;
+            line-height: 1.2;
+        }
+
+        .dashboard-status-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            height: 100%;
+            padding: 0.55rem 0.75rem;
+            border: 1px solid var(--shop-border);
+            border-radius: 0.5rem;
+            background: #f8f9fa;
+            font-size: 0.875rem;
+        }
+
+        .dashboard-status-item strong {
+            font-size: 1.05rem;
+        }
+
+        .dashboard-table {
+            font-size: 0.875rem;
+        }
+
+        .dashboard-order-no {
+            word-break: break-all;
+        }
+    </style>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">经营概览</h1>
+                <p class="text-muted mb-0">汇总商品、订单、售后与评价的运营数据与待办事项。</p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="refreshButton">刷新</button>
+                <a class="btn btn-outline-secondary btn-sm" href="order.html">查看订单</a>
+            </div>
+        </div>
+        <div id="pageMessage"></div>
+
+        <div id="dashboardBody">
+            <div class="loading-state">正在加载经营概览...</div>
+        </div>
+    </main>
+
+    <script src="vendor/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const dashboardBody = document.getElementById('dashboardBody');
+            const refreshButton = document.getElementById('refreshButton');
+            let loading = false;
+
+            function numberText(value) {
+                return String(Number(value) || 0);
+            }
+
+            function createSectionHeader(title, hint) {
+                const header = Shop.el('div', 'd-flex flex-wrap align-items-center justify-content-between gap-2 mb-2');
+                header.appendChild(Shop.el('h2', 'h5 mb-0', title));
+                if (hint) {
+                    header.appendChild(Shop.el('span', 'text-muted small', hint));
+                }
+                return header;
+            }
+
+            function createTodoCard(label, count, href, hint) {
+                const col = Shop.el('div', 'col-6 col-md-4 col-xl-2');
+                const link = Shop.el('a', 'dashboard-todo' + (Number(count) === 0 ? ' is-clear' : ''));
+                link.href = href;
+                link.appendChild(Shop.el('div', 'dashboard-todo-label small text-muted', label));
+                link.appendChild(Shop.el('div', 'dashboard-todo-count', numberText(count)));
+                link.appendChild(Shop.el('div', 'dashboard-todo-hint small text-muted', hint));
+                col.appendChild(link);
+                return col;
+            }
+
+            function createStatCard(label, value, sub) {
+                const col = Shop.el('div', 'col-6 col-lg-3');
+                const card = Shop.el('div', 'card dashboard-card');
+                const body = Shop.el('div', 'card-body');
+                body.appendChild(Shop.el('div', 'text-muted small', label));
+                body.appendChild(Shop.el('div', 'dashboard-stat-value my-1', numberText(value)));
+                body.appendChild(Shop.el('div', 'text-muted small', sub));
+                card.appendChild(body);
+                col.appendChild(card);
+                return col;
+            }
+
+            function createStatusItem(label, count) {
+                const col = Shop.el('div', 'col-6 col-md-4 col-xl-2');
+                const item = Shop.el('div', 'dashboard-status-item');
+                item.appendChild(Shop.el('span', 'text-muted', label));
+                item.appendChild(Shop.el('strong', null, numberText(count)));
+                col.appendChild(item);
+                return col;
+            }
+
+            function createLowStockCard(data) {
+                const col = Shop.el('div', 'col-12 col-lg-6');
+                const card = Shop.el('div', 'card dashboard-card');
+                const header = Shop.el('div', 'card-header d-flex flex-wrap align-items-center justify-content-between gap-2');
+                header.appendChild(Shop.el('span', 'fw-semibold', '低库存商品'));
+                header.appendChild(Shop.el('span', 'text-muted small',
+                    '在售且库存 ≤ ' + numberText(data.lowStockThreshold) + '，共 '
+                    + numberText(data.lowStockCount) + ' 件'));
+                card.appendChild(header);
+
+                const items = Array.isArray(data.lowStockProducts) ? data.lowStockProducts : [];
+                if (!items.length) {
+                    const empty = Shop.el('div', 'card-body');
+                    empty.appendChild(Shop.el('div', 'empty-state py-3', '当前没有低库存商品'));
+                    card.appendChild(empty);
+                    col.appendChild(card);
+                    return col;
+                }
+
+                const wrapper = Shop.el('div', 'table-responsive');
+                const table = Shop.el('table', 'table table-hover align-middle mb-0 dashboard-table');
+                const thead = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                ['商品', '价格', '库存', ''].forEach(function (label) {
+                    headRow.appendChild(Shop.el('th', label === '' ? 'text-end' : null, label));
+                });
+                thead.appendChild(headRow);
+                table.appendChild(thead);
+
+                const tbody = document.createElement('tbody');
+                items.forEach(function (product) {
+                    const row = document.createElement('tr');
+                    const nameCell = document.createElement('td');
+                    nameCell.appendChild(Shop.el('span', 'fw-semibold', product.name || '未知商品'));
+                    row.appendChild(nameCell);
+                    row.appendChild(Shop.el('td', 'text-nowrap', Shop.money(product.price)));
+                    const stockCell = document.createElement('td');
+                    stockCell.appendChild(Shop.el('span', 'badge text-bg-danger',
+                        numberText(product.stock) + ' 件'));
+                    row.appendChild(stockCell);
+                    const actionCell = Shop.el('td', 'text-end');
+                    const link = Shop.el('a', 'btn btn-sm btn-outline-secondary', '商品管理');
+                    link.href = 'admin-product.html';
+                    actionCell.appendChild(link);
+                    row.appendChild(actionCell);
+                    tbody.appendChild(row);
+                });
+                table.appendChild(tbody);
+                wrapper.appendChild(table);
+                card.appendChild(wrapper);
+                col.appendChild(card);
+                return col;
+            }
+
+            function createRecentOrdersCard(data) {
+                const col = Shop.el('div', 'col-12 col-lg-6');
+                const card = Shop.el('div', 'card dashboard-card');
+                const header = Shop.el('div', 'card-header d-flex flex-wrap align-items-center justify-content-between gap-2');
+                header.appendChild(Shop.el('span', 'fw-semibold', '最近订单'));
+                const viewAll = Shop.el('a', 'small', '查看全部');
+                viewAll.href = 'order.html';
+                header.appendChild(viewAll);
+                card.appendChild(header);
+
+                const items = Array.isArray(data.recentOrders) ? data.recentOrders : [];
+                if (!items.length) {
+                    const empty = Shop.el('div', 'card-body');
+                    empty.appendChild(Shop.el('div', 'empty-state py-3', '暂无订单记录'));
+                    card.appendChild(empty);
+                    col.appendChild(card);
+                    return col;
+                }
+
+                const wrapper = Shop.el('div', 'table-responsive');
+                const table = Shop.el('table', 'table table-hover align-middle mb-0 dashboard-table');
+                const thead = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                ['订单号', '买家', '金额', '状态', '下单时间'].forEach(function (label) {
+                    headRow.appendChild(Shop.el('th', null, label));
+                });
+                thead.appendChild(headRow);
+                table.appendChild(thead);
+
+                const tbody = document.createElement('tbody');
+                items.forEach(function (order) {
+                    const row = document.createElement('tr');
+                    const orderCell = document.createElement('td');
+                    orderCell.className = 'dashboard-order-no';
+                    const link = Shop.el('a', null, order.orderNo || ('#' + order.id));
+                    link.href = 'order.html?orderId=' + encodeURIComponent(order.id);
+                    orderCell.appendChild(link);
+                    row.appendChild(orderCell);
+                    row.appendChild(Shop.el('td', null, order.username || '未知买家'));
+                    row.appendChild(Shop.el('td', 'text-nowrap', Shop.money(order.totalAmount)));
+                    const statusCell = document.createElement('td');
+                    statusCell.appendChild(Shop.createStatusBadge(order));
+                    row.appendChild(statusCell);
+                    row.appendChild(Shop.el('td', 'text-nowrap', Shop.formatDate(order.createTime)));
+                    tbody.appendChild(row);
+                });
+                table.appendChild(tbody);
+                wrapper.appendChild(table);
+                card.appendChild(wrapper);
+                col.appendChild(card);
+                return col;
+            }
+
+            function render(data) {
+                Shop.clear(dashboardBody);
+
+                // 待办事项
+                const todoSection = document.createElement('section');
+                todoSection.className = 'mb-4';
+                todoSection.appendChild(createSectionHeader('待办事项', '点击卡片进入对应管理页面处理'));
+                const todoRow = Shop.el('div', 'row g-3');
+                todoRow.appendChild(createTodoCard('待发货订单', data.orderPendingShip, 'order.html', '已支付待发货'));
+                todoRow.appendChild(createTodoCard('待审批退款', data.refundPendingAudit, 'admin-refund.html', '等待审核售后'));
+                todoRow.appendChild(createTodoCard('待商家收货', data.refundWaitingReceive, 'admin-refund.html', '退货退款待收货'));
+                todoRow.appendChild(createTodoCard('待处理工单', data.ticketPending, 'admin-after-sale.html', '换货 / 维修'));
+                todoRow.appendChild(createTodoCard('异常支付单', data.paymentAbnormalPending, 'admin-payment.html', '待人工核对'));
+                todoRow.appendChild(createTodoCard('待回复评价', data.reviewUnreplied, 'admin-review.html', '展示中且未回复'));
+                todoSection.appendChild(todoRow);
+                dashboardBody.appendChild(todoSection);
+
+                // 核心运营数据
+                const overviewSection = document.createElement('section');
+                overviewSection.className = 'mb-4';
+                overviewSection.appendChild(createSectionHeader('运营数据', '当前累计数据'));
+                const overviewRow = Shop.el('div', 'row g-3');
+                overviewRow.appendChild(createStatCard('注册用户', data.userTotal, '平台累计账号'));
+                overviewRow.appendChild(createStatCard('商品总数', data.productTotal,
+                    '上架 ' + numberText(data.productOnSale) + ' · 下架 ' + numberText(data.productOffSale)));
+                overviewRow.appendChild(createStatCard('低库存商品', data.lowStockCount,
+                    '库存 ≤ ' + numberText(data.lowStockThreshold)));
+                overviewRow.appendChild(createStatCard('评价总数', data.reviewTotal,
+                    '已隐藏 ' + numberText(data.reviewHidden)));
+                overviewSection.appendChild(overviewRow);
+                dashboardBody.appendChild(overviewSection);
+
+                // 订单状态分布
+                const orderSection = document.createElement('section');
+                orderSection.className = 'mb-4';
+                orderSection.appendChild(createSectionHeader('订单状态分布',
+                    '累计 ' + numberText(data.orderTotal) + ' 笔（不含买家已删除订单）'));
+                const orderRow = Shop.el('div', 'row g-2');
+                orderRow.appendChild(createStatusItem('待支付', data.orderPendingPayment));
+                orderRow.appendChild(createStatusItem('待发货', data.orderPendingShip));
+                orderRow.appendChild(createStatusItem('已发货', data.orderShipped));
+                orderRow.appendChild(createStatusItem('已完成', data.orderCompleted));
+                orderRow.appendChild(createStatusItem('已取消', data.orderCancelled));
+                orderRow.appendChild(createStatusItem('已退款', data.orderRefunded));
+                orderSection.appendChild(orderRow);
+                dashboardBody.appendChild(orderSection);
+
+                // 低库存与最近订单
+                const detailRow = Shop.el('div', 'row g-3');
+                detailRow.appendChild(createLowStockCard(data));
+                detailRow.appendChild(createRecentOrdersCard(data));
+                dashboardBody.appendChild(detailRow);
+            }
+
+            async function loadDashboard() {
+                if (loading) {
+                    return;
+                }
+                loading = true;
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(refreshButton, true, '加载中...');
+                try {
+                    const data = await Shop.api('/admin/dashboard');
+                    render(data || {});
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                    Shop.clear(dashboardBody);
+                    dashboardBody.appendChild(Shop.el('div', 'empty-state', '经营概览加载失败，请稍后重试'));
+                } finally {
+                    loading = false;
+                    if (refreshButton.isConnected) {
+                        Shop.setBusy(refreshButton, false);
+                    }
+                }
+            }
+
+            refreshButton.addEventListener('click', function () {
+                loadDashboard();
+            });
+
+            Shop.requireUser('admin-dashboard').then(function (user) {
+                if (!user || Number(user.role) !== 1) {
+                    Shop.showMessage('只有管理员可以访问经营概览', 'danger', '#pageMessage');
+                    Shop.clear(dashboardBody);
+                    dashboardBody.appendChild(Shop.el('div', 'empty-state', '无权限查看经营概览'));
+                    refreshButton.disabled = true;
+                    return;
+                }
+                loadDashboard();
+            }).catch(function (error) {
+                if (error.status !== 401 && !error.redirected) {
+                    Shop.reportError(error, '#pageMessage');
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

@@ -30,6 +30,7 @@
 | `coupon-center.html` | 导航“领券中心” | 可领取券列表与领取状态；我的优惠券页签按状态筛选并展示关联订单 |
 | `admin-coupon.html` | 管理员导航“优惠券管理” | 模板列表、创建全场/指定商品/指定类目券、发放/停用 |
 | `admin-review.html` | 管理员导航“评价管理” | 评价分页筛选、商家回复/修改/清除、隐藏/恢复展示，隐藏后不计入公开列表与平均分 |
+| `admin-dashboard.html` | 管理员导航“工作台” | 经营概览：商品与低库存预警、订单状态与最近订单、售后退款/工单/异常支付/待回复评价待办 |
 
 通用约束：
 
@@ -59,6 +60,7 @@
 | GET | `/api/admin/review/page?page=&size=&productId=&status=&keyword=` | 管理员：商品评价分页筛选 |
 | PUT | `/api/admin/review/{id}/status?status=` | 管理员：0 隐藏、1 恢复展示；隐藏评价不计入公开列表与平均分 |
 | PUT | `/api/admin/review/{id}/reply` | 管理员：保存/清除商家回复（`replyContent` 最多 300 字符，空字符串清除）；回复随评价公开展示 |
+| GET | `/api/admin/dashboard` | 管理员：经营概览，实时聚合用户、商品、订单、退款、工单、支付与评价统计 |
 
 ## 4. 状态机契约
 

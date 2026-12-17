@@ -278,6 +278,7 @@
             links.push({ key: 'favorites', href: 'favorites.html', text: '收藏夹' });
         }
         if (user && Number(user.role) === 1) {
+            links.push({ key: 'admin-dashboard', href: 'admin-dashboard.html', text: '工作台' });
             links.push({ key: 'admin-product', href: 'admin-product.html', text: '商品管理' });
             links.push({ key: 'admin-category', href: 'admin-category.html', text: '分类管理' });
             links.push({ key: 'admin-review', href: 'admin-review.html', text: '评价管理' });

@@ -21,6 +21,10 @@
         SELECT * FROM "user" WHERE username = #{username}
     </select>
 
+    <select id="countAll" resultType="long">
+        SELECT COUNT(*) FROM "user"
+    </select>
+
     <insert id="insert" parameterType="com.example.ecommerce.entity.User"
             useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO "user" (username, password, email, phone, address, role, create_time, update_time)

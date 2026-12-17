@@ -24,6 +24,15 @@
         <result column="update_time" property="updateTime"/>
     </resultMap>
 
+    <resultMap id="dashboardOrderMap" type="com.example.ecommerce.dto.DashboardOrderView">
+        <id column="id" property="id"/>
+        <result column="order_no" property="orderNo"/>
+        <result column="username" property="username"/>
+        <result column="total_amount" property="totalAmount"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
     <sql id="orderColumns">
         id, order_no, user_id, total_amount, goods_amount, discount_amount, refund_mode, coupon_no,
         recipient_name, recipient_phone, recipient_address,
@@ -59,6 +68,15 @@
         SELECT <include refid="orderColumns"/> FROM "order"
         WHERE deleted_by_user = FALSE
         ORDER BY create_time DESC, id DESC
+    </select>
+
+    <select id="findRecentForDashboard" resultMap="dashboardOrderMap">
+        SELECT o.id, o.order_no, u.username, o.total_amount, o.status, o.create_time
+        FROM "order" o
+        LEFT JOIN "user" u ON u.id = o.user_id
+        WHERE o.deleted_by_user = FALSE
+        ORDER BY o.create_time DESC, o.id DESC
+        LIMIT #{limit}
     </select>
 
     <select id="findPageByUserId" resultMap="orderMap">

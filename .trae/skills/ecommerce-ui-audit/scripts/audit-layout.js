@@ -36,6 +36,7 @@ const PAGES = [
     { key: 'address', role: 'user', path: () => 'address.html' },
     { key: 'profile', role: 'user', path: () => 'profile.html' },
     { key: 'payment', role: 'user', path: (data) => data.paymentNo ? 'payment.html?paymentNo=' + encodeURIComponent(data.paymentNo) : 'payment.html' },
+    { key: 'admin-dashboard', role: 'admin', path: () => 'admin-dashboard.html' },
     { key: 'admin-product', role: 'admin', path: () => 'admin-product.html' },
     { key: 'admin-category', role: 'admin', path: () => 'admin-category.html' },
     { key: 'admin-review', role: 'admin', path: () => 'admin-review.html' },

@@ -28,6 +28,9 @@ public interface RefundMapper {
 
     int countInflightByOrderId(@Param("orderId") Long orderId);
 
+    /** 按退款单状态统计数量，用于管理端经营概览 */
+    long countByStatus(@Param("status") int status);
+
     void insert(Refund refund);
 
     int markProcessingIfPending(@Param("refundNo") String refundNo,
