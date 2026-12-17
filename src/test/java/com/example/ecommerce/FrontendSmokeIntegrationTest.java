@@ -76,8 +76,14 @@ class FrontendSmokeIntegrationTest {
                 "只有管理员可以访问评价管理", "id=\"statusFilter\"", "id=\"keywordFilter\"",
                 "id=\"reviewPager\"", "/admin/review/page", "/admin/review/",
                 "createReviewRow", "评分", "评价内容", "匿名展示", "隐藏", "恢复展示",
-                "不再计入商品评分与公开列表", "review-content", "review-table");
+                "不再计入商品评分与公开列表", "review-content", "review-table",
+                "商家回复", "openReplyDialog", "submitReply", "保存回复", "清除回复",
+                "修改回复", "/reply", "replyContent", "review-reply", "review-actions");
+        assertThat(getUtf8("/product-detail.html")).contains("商家回复", "replyContent",
+                "replyTime", "review-reply");
         assertThat(getUtf8("/common.js")).contains("admin-review.html", "评价管理");
+        assertThat(getUtf8("/common.css")).contains(".review-reply", ".review-reply-content",
+                ".review-actions");
     }
 
     @Test

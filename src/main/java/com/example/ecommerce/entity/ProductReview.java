@@ -15,6 +15,8 @@ public class ProductReview implements Serializable {
     private Integer status;
     private Date createTime;
     private Date updateTime;
+    private String replyContent;
+    private Date replyTime;
 
     public Long getId() {
         return id;
@@ -102,5 +104,21 @@ public class ProductReview implements Serializable {
 
     public void setUpdateTime(Date updateTime) {
         this.updateTime = updateTime;
+    }
+
+    public String getReplyContent() {
+        return replyContent;
+    }
+
+    public void setReplyContent(String replyContent) {
+        this.replyContent = replyContent;
+    }
+
+    public Date getReplyTime() {
+        return replyTime;
+    }
+
+    public void setReplyTime(Date replyTime) {
+        this.replyTime = replyTime;
     }
 }

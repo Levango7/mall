@@ -205,6 +205,121 @@ class AdminReviewIntegrationTest {
                 "SELECT COUNT(*) FROM product_review WHERE status = 0", Integer.class)).isZero();
     }
 
+    @Test
+    void adminRepliesToReviewAndPublicDetailShowsReply() throws Exception {
+        User admin = createAdmin("reply-admin");
+        User buyer = createUser("reply-buyer");
+        MockHttpSession adminSession = sessionFor(admin);
+        MockHttpSession buyerSession = sessionFor(buyer);
+        long productId = createProduct("回复验证商品", 1, 10);
+        long orderId = createOrder(buyer.getId(), 3);
+        long itemId = createOrderItem(orderId, productId, "回复验证商品", null, 1, 0);
+        long reviewId = createReview(buyerSession, reviewPayload(itemId, 5, "质量很好"))
+                .path("id").asLong();
+
+        // 未登录与普通用户不可回复
+        mockMvc.perform(put("/api/admin/review/{id}/reply", reviewId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replyContent\":\"未登录回复\"}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/api/admin/review/{id}/reply", reviewId)
+                        .session(buyerSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replyContent\":\"越权回复\"}"))
+                .andExpect(status().isForbidden());
+
+        // 管理员新增回复：内容去空格，管理端与公开列表均返回回复
+        mockMvc.perform(put("/api/admin/review/{id}/reply", reviewId)
+                        .session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replyContent\":\"  感谢支持，欢迎再次购买  \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.replyContent").value("感谢支持，欢迎再次购买"))
+                .andExpect(jsonPath("$.data.replyTime").isNotEmpty());
+        mockMvc.perform(get("/api/admin/review/page").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].replyContent").value("感谢支持，欢迎再次购买"));
+        mockMvc.perform(get("/api/review/product/{productId}", productId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].replyContent").value("感谢支持，欢迎再次购买"))
+                .andExpect(jsonPath("$.data.items[0].replyTime").isNotEmpty());
+
+        // 修改回复后公开列表同步更新
+        mockMvc.perform(put("/api/admin/review/{id}/reply", reviewId)
+                        .session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replyContent\":\"已为您登记售后，请注意查收\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.replyContent").value("已为您登记售后，请注意查收"));
+        mockMvc.perform(get("/api/review/product/{productId}", productId))
+                .andExpect(jsonPath("$.data.items[0].replyContent").value("已为您登记售后，请注意查收"));
+
+        // 空内容表示清除回复
+        mockMvc.perform(put("/api/admin/review/{id}/reply", reviewId)
+                        .session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replyContent\":\"   \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.replyContent").isEmpty())
+                .andExpect(jsonPath("$.data.replyTime").isEmpty());
+        mockMvc.perform(get("/api/review/product/{productId}", productId))
+                .andExpect(jsonPath("$.data.items[0].replyContent").isEmpty())
+                .andExpect(jsonPath("$.data.items[0].replyTime").isEmpty());
+    }
+
+    @Test
+    void adminReplyValidatesLengthAndMissingReview() throws Exception {
+        User admin = createAdmin("reply-validate-admin");
+        User buyer = createUser("reply-validate-buyer");
+        MockHttpSession adminSession = sessionFor(admin);
+        long productId = createProduct("回复校验商品", 1, 10);
+        long orderId = createOrder(buyer.getId(), 3);
+        long itemId = createOrderItem(orderId, productId, "回复校验商品", null, 1, 0);
+        long reviewId = createReview(sessionFor(buyer), reviewPayload(itemId, 4, "回复校验评价"))
+                .path("id").asLong();
+
+        // 未回复时字段为空
+        mockMvc.perform(get("/api/admin/review/page").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].replyContent").isEmpty());
+
+        // 300 字边界允许保存
+        StringBuilder exactlyLimit = new StringBuilder();
+        for (int i = 0; i < 300; i++) {
+            exactlyLimit.append('回');
+        }
+        Map<String, Object> boundary = new HashMap<>();
+        boundary.put("replyContent", exactlyLimit.toString());
+        mockMvc.perform(put("/api/admin/review/{id}/reply", reviewId)
+                        .session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(boundary)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.replyContent").value(exactlyLimit.toString()));
+
+        // 超过 300 字被拒绝且原回复保持不变
+        StringBuilder tooLong = new StringBuilder();
+        for (int i = 0; i < 301; i++) {
+            tooLong.append('回');
+        }
+        Map<String, Object> oversize = new HashMap<>();
+        oversize.put("replyContent", tooLong.toString());
+        mockMvc.perform(put("/api/admin/review/{id}/reply", reviewId)
+                        .session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(oversize)))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/admin/review/page").session(adminSession))
+                .andExpect(jsonPath("$.data.items[0].replyContent").value(exactlyLimit.toString()));
+
+        // 评价不存在返回 404
+        mockMvc.perform(put("/api/admin/review/{id}/reply", 99999999L)
+                        .session(adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"replyContent\":\"回复\"}"))
+                .andExpect(status().isNotFound());
+    }
+
     private JsonNode createReview(MockHttpSession session, Map<String, Object> payload) throws Exception {
         String response = mockMvc.perform(post("/api/review").session(session)
                         .contentType(MediaType.APPLICATION_JSON)

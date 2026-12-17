@@ -18,6 +18,8 @@ public class AdminReviewView {
     private Integer status;
     private Date createTime;
     private Date updateTime;
+    private String replyContent;
+    private Date replyTime;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -47,4 +49,8 @@ public class AdminReviewView {
     public void setCreateTime(Date createTime) { this.createTime = createTime; }
     public Date getUpdateTime() { return updateTime; }
     public void setUpdateTime(Date updateTime) { this.updateTime = updateTime; }
+    public String getReplyContent() { return replyContent; }
+    public void setReplyContent(String replyContent) { this.replyContent = replyContent; }
+    public Date getReplyTime() { return replyTime; }
+    public void setReplyTime(Date replyTime) { this.replyTime = replyTime; }
 }

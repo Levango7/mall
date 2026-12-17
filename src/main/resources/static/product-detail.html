@@ -328,6 +328,18 @@
                         Shop.formatDate(review.createTime)));
                     item.appendChild(head);
                     item.appendChild(Shop.el('p', 'review-content mb-0 mt-2', review.content || ''));
+                    if (review.replyContent) {
+                        const reply = Shop.el('div', 'review-reply mt-2');
+                        const replyHead = Shop.el('div', 'review-reply-head');
+                        replyHead.appendChild(Shop.el('span', 'fw-semibold', '商家回复'));
+                        if (review.replyTime) {
+                            replyHead.appendChild(Shop.el('span', 'text-muted small',
+                                Shop.formatDate(review.replyTime)));
+                        }
+                        reply.appendChild(replyHead);
+                        reply.appendChild(Shop.el('div', 'review-reply-content', review.replyContent));
+                        item.appendChild(reply);
+                    }
                     body.appendChild(item);
                 });
 

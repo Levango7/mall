@@ -16,4 +16,7 @@ public interface ProductReviewService {
 
     /** 管理端隐藏或恢复展示评价：0 隐藏，1 展示 */
     AdminReviewView updateStatus(Long id, Integer status);
+
+    /** 管理端回复或清除商家回复；空内容表示清除回复 */
+    AdminReviewView updateReply(Long id, String replyContent);
 }

@@ -28,7 +28,7 @@
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
             <div>
                 <h1 class="h3 mb-1">评价管理</h1>
-                <p class="text-muted mb-0">查看商品评价并按需隐藏或恢复展示；隐藏后不计入商品评分与公开列表。</p>
+                <p class="text-muted mb-0">查看商品评价、回复买家并按需隐藏或恢复展示；隐藏后不计入商品评分与公开列表。</p>
             </div>
             <div class="d-flex gap-2">
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="refreshButton">刷新</button>
@@ -214,6 +214,18 @@
 
                 const contentCell = document.createElement('td');
                 contentCell.appendChild(Shop.el('div', 'review-content', review.content || ''));
+                if (review.replyContent) {
+                    const reply = Shop.el('div', 'review-reply mt-2');
+                    const replyHead = Shop.el('div', 'review-reply-head');
+                    replyHead.appendChild(Shop.el('span', 'fw-semibold', '商家回复'));
+                    if (review.replyTime) {
+                        replyHead.appendChild(Shop.el('span', 'text-muted small',
+                            Shop.formatDate(review.replyTime)));
+                    }
+                    reply.appendChild(replyHead);
+                    reply.appendChild(Shop.el('div', 'review-reply-content', review.replyContent));
+                    contentCell.appendChild(reply);
+                }
                 row.appendChild(contentCell);
 
                 const visible = Number(review.status) === 1;
@@ -230,6 +242,14 @@
 
                 const actionCell = document.createElement('td');
                 actionCell.className = 'text-end';
+                const actions = Shop.el('div', 'review-actions');
+                const replyButton = Shop.el('button', 'btn btn-sm btn-outline-primary',
+                    review.replyContent ? '修改回复' : '回复');
+                replyButton.type = 'button';
+                replyButton.addEventListener('click', function () {
+                    openReplyDialog(review);
+                });
+                actions.appendChild(replyButton);
                 const button = Shop.el('button', 'btn btn-sm '
                     + (visible ? 'btn-outline-danger' : 'btn-outline-success'),
                     visible ? '隐藏' : '恢复展示');
@@ -237,7 +257,8 @@
                 button.addEventListener('click', function () {
                     updateStatus(review, visible ? 0 : 1, button);
                 });
-                actionCell.appendChild(button);
+                actions.appendChild(button);
+                actionCell.appendChild(actions);
                 row.appendChild(actionCell);
                 return row;
             }
@@ -281,6 +302,121 @@
                     if (button.isConnected) {
                         Shop.setBusy(button, false);
                     }
+                }
+            }
+
+            /** 商家回复弹窗：支持新增、修改与清除回复 */
+            function openReplyDialog(review) {
+                const existing = document.querySelector('.form-dialog-backdrop');
+                if (existing) {
+                    existing.remove();
+                }
+                const backdrop = Shop.el('div', 'form-dialog-backdrop');
+                const dialog = Shop.el('div', 'form-dialog');
+                dialog.setAttribute('role', 'dialog');
+                dialog.setAttribute('aria-modal', 'true');
+                dialog.setAttribute('aria-label', '回复评价');
+                dialog.appendChild(Shop.el('h2', 'h5 mb-2',
+                    review.replyContent ? '修改商家回复' : '回复评价'));
+                dialog.appendChild(Shop.el('p', 'text-muted small mb-3',
+                    (review.productName || '商品') + ' · ' + (review.username || '买家')));
+
+                const form = document.createElement('form');
+                const label = Shop.el('label', 'form-label', '回复内容');
+                label.setAttribute('for', 'replyContentInput');
+                form.appendChild(label);
+                const textarea = Shop.el('textarea', 'form-control');
+                textarea.id = 'replyContentInput';
+                textarea.rows = 4;
+                textarea.maxLength = 300;
+                textarea.placeholder = '输入商家回复，最多 300 个字符';
+                textarea.value = review.replyContent || '';
+                form.appendChild(textarea);
+                const counter = Shop.el('div', 'form-text text-end',
+                    textarea.value.length + ' / 300');
+                textarea.addEventListener('input', function () {
+                    counter.textContent = textarea.value.length + ' / 300';
+                });
+                form.appendChild(counter);
+
+                const message = Shop.el('div', 'form-dialog-message mb-2');
+                form.appendChild(message);
+
+                const actions = Shop.el('div', 'd-flex flex-wrap justify-content-end gap-2');
+                const cancel = Shop.el('button', 'btn btn-outline-secondary', '取消');
+                cancel.type = 'button';
+                cancel.addEventListener('click', close);
+                actions.appendChild(cancel);
+                const submit = Shop.el('button', 'btn btn-primary', '保存回复');
+                submit.type = 'submit';
+                actions.appendChild(submit);
+                if (review.replyContent) {
+                    const clear = Shop.el('button', 'btn btn-outline-danger', '清除回复');
+                    clear.type = 'button';
+                    clear.addEventListener('click', function () {
+                        submitReply(review, '', message, clear, submit);
+                    });
+                    actions.appendChild(clear);
+                }
+                form.appendChild(actions);
+                form.addEventListener('submit', function (event) {
+                    event.preventDefault();
+                    const value = textarea.value.trim();
+                    if (!value) {
+                        message.textContent = '请输入回复内容；如需删除已有回复请点击“清除回复”';
+                        textarea.focus();
+                        return;
+                    }
+                    submitReply(review, value, message, submit);
+                });
+                dialog.appendChild(form);
+                backdrop.appendChild(dialog);
+                document.body.appendChild(backdrop);
+                backdrop.addEventListener('click', function (event) {
+                    if (event.target === backdrop) {
+                        close();
+                    }
+                });
+                function close() {
+                    backdrop.remove();
+                }
+                textarea.focus();
+            }
+
+            async function submitReply(review, content, message, ...buttons) {
+                if (submitting) {
+                    return;
+                }
+                submitting = true;
+                message.textContent = '';
+                const clearing = content === '';
+                buttons.forEach(function (button) {
+                    if (button) {
+                        Shop.setBusy(button, true, clearing ? '清除中...' : '保存中...');
+                    }
+                });
+                try {
+                    await Shop.api('/admin/review/' + encodeURIComponent(review.id) + '/reply', {
+                        method: 'PUT',
+                        data: { replyContent: content }
+                    });
+                    const backdrop = document.querySelector('.form-dialog-backdrop');
+                    if (backdrop) {
+                        backdrop.remove();
+                    }
+                    Shop.showMessage(clearing ? '商家回复已清除' : '商家回复已保存', 'success', '#pageMessage');
+                    await loadReviews();
+                } catch (error) {
+                    if (error.status !== 401 && message) {
+                        message.textContent = error.message || '保存失败，请稍后重试';
+                    }
+                } finally {
+                    submitting = false;
+                    buttons.forEach(function (button) {
+                        if (button && button.isConnected) {
+                            Shop.setBusy(button, false);
+                        }
+                    });
                 }
             }
 

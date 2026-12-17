@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Param;
 
 import java.math.BigDecimal;
 import java.util.Collection;
+import java.util.Date;
 import java.util.List;
 
 @Mapper
@@ -27,6 +28,10 @@ public interface ProductReviewMapper {
     AdminReviewView findAdminById(@Param("id") Long id);
 
     int updateStatus(@Param("id") Long id, @Param("status") Integer status);
+
+    int updateReply(@Param("id") Long id,
+                    @Param("replyContent") String replyContent,
+                    @Param("replyTime") Date replyTime);
 
     ProductReview findById(@Param("id") Long id);
 

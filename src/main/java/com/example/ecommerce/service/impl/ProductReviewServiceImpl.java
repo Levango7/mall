@@ -21,12 +21,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 
 @Service
 public class ProductReviewServiceImpl implements ProductReviewService {
     private static final int MAX_PAGE_SIZE = 50;
     private static final int MAX_CONTENT_LENGTH = 500;
+    private static final int MAX_REPLY_LENGTH = 300;
     private static final int STATUS_VISIBLE = 1;
 
     private final ProductReviewMapper reviewMapper;
@@ -161,6 +163,28 @@ public class ProductReviewServiceImpl implements ProductReviewService {
             throw BusinessException.notFound("评价不存在");
         }
         reviewMapper.updateStatus(id, status);
+        return reviewMapper.findAdminById(id);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AdminReviewView updateReply(Long id, String replyContent) {
+        if (id == null || id <= 0) {
+            throw BusinessException.badRequest("评价 ID 不合法");
+        }
+        String value = replyContent == null ? "" : replyContent.trim();
+        if (value.length() > MAX_REPLY_LENGTH) {
+            throw BusinessException.badRequest("商家回复不能超过 " + MAX_REPLY_LENGTH + " 个字符");
+        }
+        ProductReview review = reviewMapper.findById(id);
+        if (review == null) {
+            throw BusinessException.notFound("评价不存在");
+        }
+        if (value.isEmpty()) {
+            reviewMapper.updateReply(id, null, null);
+        } else {
+            reviewMapper.updateReply(id, value, new Date());
+        }
         return reviewMapper.findAdminById(id);
     }
 

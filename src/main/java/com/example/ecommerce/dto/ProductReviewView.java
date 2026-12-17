@@ -14,6 +14,8 @@ public class ProductReviewView {
     private String displayName;
     private String skuName;
     private Date createTime;
+    private String replyContent;
+    private Date replyTime;
 
     public static ProductReviewView from(ProductReview review, String displayName, String skuName) {
         ProductReviewView view = new ProductReviewView();
@@ -26,6 +28,8 @@ public class ProductReviewView {
         view.displayName = displayName;
         view.skuName = skuName;
         view.createTime = review.getCreateTime();
+        view.replyContent = review.getReplyContent();
+        view.replyTime = review.getReplyTime();
         return view;
     }
 
@@ -38,4 +42,6 @@ public class ProductReviewView {
     public String getDisplayName() { return displayName; }
     public String getSkuName() { return skuName; }
     public Date getCreateTime() { return createTime; }
+    public String getReplyContent() { return replyContent; }
+    public Date getReplyTime() { return replyTime; }
 }

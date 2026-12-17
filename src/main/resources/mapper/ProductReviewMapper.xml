@@ -13,6 +13,8 @@
         <result column="status" property="status"/>
         <result column="create_time" property="createTime"/>
         <result column="update_time" property="updateTime"/>
+        <result column="reply_content" property="replyContent"/>
+        <result column="reply_time" property="replyTime"/>
     </resultMap>
 
     <resultMap id="reviewViewMap" type="com.example.ecommerce.dto.ProductReviewView">
@@ -25,6 +27,8 @@
         <result column="display_name" property="displayName"/>
         <result column="sku_name" property="skuName"/>
         <result column="create_time" property="createTime"/>
+        <result column="reply_content" property="replyContent"/>
+        <result column="reply_time" property="replyTime"/>
     </resultMap>
 
     <resultMap id="adminReviewViewMap" type="com.example.ecommerce.dto.AdminReviewView">
@@ -42,11 +46,13 @@
         <result column="status" property="status"/>
         <result column="create_time" property="createTime"/>
         <result column="update_time" property="updateTime"/>
+        <result column="reply_content" property="replyContent"/>
+        <result column="reply_time" property="replyTime"/>
     </resultMap>
 
     <sql id="reviewColumns">
         id, user_id, order_id, order_item_id, product_id, rating, content,
-        anonymous, status, create_time, update_time
+        anonymous, status, create_time, update_time, reply_content, reply_time
     </sql>
 
     <insert id="insert" parameterType="com.example.ecommerce.entity.ProductReview"
@@ -80,7 +86,7 @@
                CASE WHEN r.anonymous THEN '匿名用户'
                     ELSE LEFT(u.username, 1) || '***' END AS display_name,
                oi.sku_name AS sku_name,
-               r.create_time
+               r.create_time, r.reply_content, r.reply_time
         FROM product_review r
         JOIN "user" u ON u.id = r.user_id
         LEFT JOIN order_item oi ON oi.id = r.order_item_id
@@ -103,7 +109,8 @@
     <sql id="adminReviewSelect">
         SELECT r.id, r.product_id, p.name AS product_name, r.order_id, o.order_no,
                r.order_item_id, oi.sku_name, u.username, r.anonymous, r.rating,
-               r.content, r.status, r.create_time, r.update_time
+               r.content, r.status, r.create_time, r.update_time,
+               r.reply_content, r.reply_time
         FROM product_review r
         JOIN "user" u ON u.id = r.user_id
         JOIN product p ON p.id = r.product_id
@@ -152,6 +159,14 @@
     <update id="updateStatus">
         UPDATE product_review
         SET status = #{status}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateReply">
+        UPDATE product_review
+        SET reply_content = #{replyContent,jdbcType=VARCHAR},
+            reply_time = #{replyTime,jdbcType=TIMESTAMP},
+            update_time = CURRENT_TIMESTAMP
         WHERE id = #{id}
     </update>
 </mapper>

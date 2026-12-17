@@ -4,18 +4,21 @@ import com.example.ecommerce.common.ApiResponse;
 import com.example.ecommerce.common.CurrentUser;
 import com.example.ecommerce.dto.AdminReviewView;
 import com.example.ecommerce.dto.PageView;
+import com.example.ecommerce.dto.ReviewReplyRequest;
 import com.example.ecommerce.entity.User;
 import com.example.ecommerce.service.ProductReviewService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.servlet.http.HttpSession;
+import javax.validation.Valid;
 
-/** 管理端商品评价：分页筛选与展示状态控制。 */
+/** 管理端商品评价：分页筛选、展示状态控制与商家回复。 */
 @RestController
 @RequestMapping("/api/admin/review")
 public class AdminReviewController {
@@ -44,6 +47,15 @@ public class AdminReviewController {
                                                      HttpSession session) {
         requireAdmin(session);
         return ApiResponse.success(productReviewService.updateStatus(id, status));
+    }
+
+    @PutMapping("/{id}/reply")
+    public ApiResponse<AdminReviewView> updateReply(@PathVariable Long id,
+                                                    @Valid @RequestBody ReviewReplyRequest request,
+                                                    HttpSession session) {
+        requireAdmin(session);
+        return ApiResponse.success(productReviewService.updateReply(
+                id, request == null ? null : request.getReplyContent()));
     }
 
     private void requireAdmin(HttpSession session) {
