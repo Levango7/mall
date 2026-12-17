@@ -63,6 +63,18 @@ Spring Boot 4.2.1 + Java 25 + MyBatis + PostgreSQL + Flyway + 原生 HTML/Bootst
 - Maven 3.6+
 - PostgreSQL 12+（当前在 Docker `postgres:16` 上验证）
 - Redis 8.12.2（共享 Session、商品缓存、布隆过滤器与登录限流）
+- RabbitMQ 4.4.2（订单超时延迟消息、死信重试与异步解耦；Broker 不可用时自动降级为数据库扫描）
+
+启动 RabbitMQ（示例，管理台 `http://localhost:15672`）：
+
+```powershell
+docker run -d --name ecommerce-rabbitmq `
+  -p 5672:5672 -p 15672:15672 `
+  -e RABBITMQ_DEFAULT_USER=ecommerce `
+  -e RABBITMQ_DEFAULT_PASS=<你的本地RabbitMQ口令> `
+  -v ecommerce-rabbitmq-data:/var/lib/rabbitmq `
+  rabbitmq:4.4.2-management-alpine
+```
 
 启动 Redis（示例）：
 
@@ -114,6 +126,8 @@ java -jar target\e-commerce-1.0-SNAPSHOT.jar
 
 本地 Redis 未设置口令时不要设置 `REDIS_PASSWORD`（留空即可）。共享 Session 依赖 Redis，Redis 不可用时登录态接口会失败；商品读取与登录限流会自动降级。
 
+本地未启动 RabbitMQ 时，可设置 `$env:APP_MQ_ENABLED = "false"` 关闭消息队列（订单超时仅依赖数据库扫描）；即使不关闭，应用也能正常启动，下单发送失败会自动退避并由数据库扫描兜底。
+
 访问：
 
 - 首页：<http://localhost:8080/ecommerce/index.html>
@@ -148,6 +162,11 @@ java -jar target\e-commerce-1.0-SNAPSHOT.jar
 | `APP_REDIS_NULL_TTL_SECONDS` | `30` | 空结果短缓存 TTL，防止缓存穿透 |
 | `APP_REDIS_BLOOM_EXPECTED_INSERTIONS` / `APP_REDIS_BLOOM_FALSE_POSITIVE_RATE` | `200000` / `0.01` | 商品 ID 布隆过滤器容量与误判率 |
 | `APP_REDIS_CIRCUIT_OPEN_MILLIS` | `5000` | Redis 故障熔断降级时长 |
+| `RABBITMQ_HOST` / `RABBITMQ_PORT` / `RABBITMQ_VHOST` | `localhost` / `5672` / `/` | RabbitMQ 4.4.2 连接地址与虚拟主机 |
+| `RABBITMQ_USER` / `RABBITMQ_PASSWORD` | `guest` / `guest` | RabbitMQ 账号；生产必须改为强口令 |
+| `APP_MQ_ENABLED` | `true` | 消息队列总开关；关闭后不监听、不发送，订单超时仅依赖数据库扫描 |
+| `APP_MQ_PUBLISH_BACKOFF_MILLIS` | `10000` | 发送失败后的退避时长，期间跳过发送避免阻塞下单 |
+| `APP_MQ_TIMEOUT_BUFFER_MILLIS` | `2000` | 延迟消息相对订单超时的额外缓冲，确保消费时订单已过期 |
 
 ## 安全基线
 
@@ -288,14 +307,23 @@ $env:DOUYIN_H5_APP_URL = "https://<已配置的 H5 域名>"
 
 管理员可通过 `admin-after-sale.html`（导航栏“售后工单”）按状态、类型与关键字分页筛选工单，查看问题描述、处理备注、商品与订单信息，并完成同意、拒绝与标记完成。买家在订单页对已发货/已完成订单的明细申请换货或维修，可取消待处理申请；待处理或被拒绝的工单可申请一次平台介入。工单不改变订单状态，也不触发任何退款资金操作。
 
+## 异步消息与订单超时关单（RabbitMQ 4.4.2）
+
+- **主链路（延迟消息）**：下单事务提交后向 `ecommerce.order.exchange` 发送持久化消息（逐消息 TTL = 订单超时时间 + 2 秒缓冲），经延迟队列 `ecommerce.order.timeout.delay` 到期后由死信交换机 `ecommerce.order.dlx` 路由到消费队列 `ecommerce.order.timeout.queue`；消费者调用幂等的 `closeIfExpired(orderId)` 关单并释放库存/优惠券，实现毫秒级按单超时，不再依赖分钟级轮询。
+- **手动 ACK 与幂等**：监听采用 `acknowledge-mode=manual`，业务成功后才 `basicAck`；关单在订单行锁内校验状态与超时时间，重复投递不会重复回补库存或优惠券。
+- **重试与死信队列**：消费异常由容器做 3 次指数退避重试（默认 500ms 起、上限 5s、无状态重试），重试耗尽或无法解析的毒消息拒绝后进入死信队列 `ecommerce.order.timeout.dlq` 供人工排查；正常消息不会堆积到死信队列。
+- **发布确认与退回**：开启 `publisher-confirm-type=correlated`、`publisher-returns=true`、`template.mandatory=true`，未确认或无法路由的消息记录错误日志；业务交换机、死信交换机、队列与绑定均持久化。
+- **故障降级**：RabbitMQ 启动慢或不可用时应用照常启动（`missing-queues-fatal=false`、声明异常忽略），下单发送失败只记录限频告警并在退避期内跳过发送，绝不阻断下单；数据库定时扫描任务每 60 秒扫描 `order.timeout-scan-interval-ms` 到期的待支付订单作为最终兜底，多实例通过 Redis 分布式锁互斥，Redis 不可用时退化为本地执行且仍由行锁保证幂等。
+- **健康检查策略**：RabbitMQ 是非关键依赖（故障时数据库扫描仍能关单），不纳入 `/actuator/health`，避免 Broker 抖动导致整个应用被摘流或重启。
+
 ## 生产部署（Docker Compose + Nginx）
 
 仓库提供 [Dockerfile](Dockerfile)、[docker-compose.yml](docker-compose.yml)、[.env.example](.env.example) 与 [Nginx 模板](deploy/nginx/conf.d/ecommerce.conf)：
 
-1. 复制 `.env.example` 为 `.env`，填写 `DB_PASSWORD`、`REDIS_PASSWORD`、`APP_PAYMENT_PROVIDER` 和对应渠道凭证；生产禁止使用 `mock`。
+1. 复制 `.env.example` 为 `.env`，填写 `DB_PASSWORD`、`REDIS_PASSWORD`、`RABBITMQ_PASSWORD`、`APP_PAYMENT_PROVIDER` 和对应渠道凭证；生产禁止使用 `mock`。
 2. 将支付私钥/公钥/APIv3 密钥放到 `secrets/`（已 gitignore），在 `.env` 中使用 `*_PATH=/run/secrets/...`。
 3. 将 TLS 证书放到 `deploy/nginx/certs/fullchain.pem` 与 `privkey.pem`，按需修改 Nginx `server_name`。
-4. 执行 `docker compose up -d --build`。Compose 编排 PostgreSQL 16、Redis 8.12.2（AOF 持久化 + volatile-lru）、应用与 Nginx；应用仅在 Compose 内网暴露 8080，公网只经 Nginx 的 80/443 访问。
+4. 执行 `docker compose up -d --build`。Compose 编排 PostgreSQL 16、Redis 8.12.2（AOF 持久化 + volatile-lru）、RabbitMQ 4.4.2（管理台未暴露到公网）、应用与 Nginx；应用仅在 Compose 内网暴露 8080，公网只经 Nginx 的 80/443 访问。
 5. 首次部署可临时设置 `APP_DEMO_ADMIN_ENABLED=true` 与 `APP_DEMO_ADMIN_PASSWORD` 创建管理员，完成后改回 `false` 并重启。
 6. 健康检查：`GET /ecommerce/actuator/health`（仅暴露 health，不返回配置细节），Docker 与 Nginx 已配置探活。
 
@@ -308,7 +336,7 @@ $env:DB_PASSWORD = "<你的本地口令>"
 mvn test
 ```
 
-测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；基线测试不依赖外部 Redis（关闭 Redis 缓存/限流并排除 Redis Session 自动配置）。当前全量 185 项测试（另有 6 项真实 Redis 集成用例默认跳过：启动本地 Redis 8.12.2 监听 16379 后设置 `REDIS_TEST_ENABLED=true` 运行），覆盖：
+测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；基线测试不依赖外部 Redis 与 RabbitMQ（关闭 Redis 缓存/限流并排除 Redis Session 自动配置、关闭消息队列）。当前全量 194 项测试（另有 6 项真实 Redis 与 3 项真实 RabbitMQ 4.4.2 集成用例默认跳过：本地 Redis 监听 16379 后设置 `REDIS_TEST_ENABLED=true`；本地 RabbitMQ 监听 5672、账号 `ecommerce/ecommerce_rabbit_2026` 后设置 `RABBIT_TEST_ENABLED=true`），覆盖：
 
 - 未登录、普通用户和管理员的接口授权；
 - BCrypt、用户响应脱敏、重复用户名，以及当前用户资料更新、原密码校验、改密后会话失效；
@@ -339,7 +367,8 @@ mvn test
 - 售后凭证上传/列表/删除、非本人拒绝、状态限制与文件清理，售后时间线覆盖申请/拒绝/审批/退货/收货/渠道结果及操作人；
 - 管理员售后工作台：买家用户名可见性、买家数据隔离、页面/导航/操作契约、筛选分页与审批收货同步操作；
 - 前端页面冒烟：商品搜索/分类/价格区间/排序/分页、商品详情/SKU、地址簿与结算选地址、管理端经营概览、商品/SKU 配置与分类维护、结算选券、订单分页/倒计时/改地址/再次购买/物流/明细售后与退货操作、售后凭证与进度入口、领券中心与我的优惠券、管理端评价管理（含商家回复）与券管理契约标记；
-- Redis 降级：Redis 不可达时应用启动、商品/分类/SKU 读取回源 PostgreSQL 且数据不陈旧、登录限流回退本地内存；真实 Redis 8.12.2 用例覆盖商品/分类缓存与提交后失效、布隆过滤器拦截不存在 ID、空结果短缓存、热点 Key 互斥重建、Lua 原子限流（含登录接口 429）。
+- Redis 降级：Redis 不可达时应用启动、商品/分类/SKU 读取回源 PostgreSQL 且数据不陈旧、登录限流回退本地内存；真实 Redis 8.12.2 用例覆盖商品/分类缓存与提交后失效、布隆过滤器拦截不存在 ID、空结果短缓存、热点 Key 互斥重建、Lua 原子限流（含登录接口 429）；
+- RabbitMQ 降级与真实 Broker：RabbitMQ 不可达时应用启动、发送失败不抛异常且退避跳过、数据库扫描兜底仍可用；真实 RabbitMQ 4.4.2 用例覆盖拓扑声明、持久化延迟消息 TTL、TTL+DLX 路由消费关单与幂等重投、毒消息进入死信队列。
 
 微信/抖音测试使用临时 RSA 密钥、本地假 HTTP 网关和测试通知，不访问真实商户接口。由于当前没有商户资料，**尚未进行真实微信/抖音付款、退款或公网回调验证**。
 

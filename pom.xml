@@ -39,6 +39,12 @@
             <artifactId>spring-boot-starter-session-data-redis</artifactId>
         </dependency>
 
+        <!-- RabbitMQ 4.4.2：订单超时关单延迟消息、异步解耦与死信重试（Boot 4 独立 RabbitMQ 模块） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-rabbitmq</artifactId>
+        </dependency>
+
         <!-- MyBatis -->
         <dependency>
             <groupId>org.mybatis.spring.boot</groupId>

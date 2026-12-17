@@ -26,6 +26,7 @@ import com.example.ecommerce.mapper.ProductReviewMapper;
 import com.example.ecommerce.mapper.ProductSkuMapper;
 import com.example.ecommerce.mapper.RefundItemMapper;
 import com.example.ecommerce.mapper.RefundMapper;
+import com.example.ecommerce.mq.OrderTimeoutPublisher;
 import com.example.ecommerce.service.CartService;
 import com.example.ecommerce.service.CouponService;
 import com.example.ecommerce.service.OrderService;
@@ -67,6 +68,7 @@ public class OrderServiceImpl implements OrderService {
     private final CartService cartService;
     private final CouponService couponService;
     private final ProductCatalogCache productCatalogCache;
+    private final OrderTimeoutPublisher orderTimeoutPublisher;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final long timeoutMinutes;
@@ -80,6 +82,7 @@ public class OrderServiceImpl implements OrderService {
                             CartService cartService,
                             CouponService couponService,
                             ProductCatalogCache productCatalogCache,
+                            OrderTimeoutPublisher orderTimeoutPublisher,
                             PlatformTransactionManager transactionManager,
                             ObjectMapper objectMapper,
                             @Value("${app.order.timeout-minutes:30}") long timeoutMinutes) {
@@ -94,6 +97,7 @@ public class OrderServiceImpl implements OrderService {
         this.cartService = cartService;
         this.couponService = couponService;
         this.productCatalogCache = productCatalogCache;
+        this.orderTimeoutPublisher = orderTimeoutPublisher;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.objectMapper = objectMapper;
         this.timeoutMinutes = timeoutMinutes;
@@ -209,12 +213,15 @@ public class OrderServiceImpl implements OrderService {
             if (created == null) {
                 throw new IllegalStateException("订单事务未返回结果");
             }
+            // 事务已提交后再发延迟关单消息，消费者不会读到未提交订单；发送失败不阻断下单
+            orderTimeoutPublisher.publishTimeout(created.getOrderId());
             return created;
         } catch (RuntimeException ex) {
             Order concurrent = orderMapper.findByIdempotencyKey(userId, request.getIdempotencyKey());
             if (concurrent != null) {
                 log.info("Idempotent order recovered after concurrent conflict: orderId={}, userId={}",
                         concurrent.getId(), userId);
+                orderTimeoutPublisher.publishTimeout(concurrent.getId());
                 return createView(concurrent);
             }
             throw ex;

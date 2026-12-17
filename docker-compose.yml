@@ -1,9 +1,26 @@
-# 生产化编排模板：PostgreSQL + Redis 8.12.2 + 应用 + Nginx TLS 终止
-# 1. 复制 .env.example 为 .env 并填写 DB_PASSWORD、REDIS_PASSWORD 与支付渠道配置
+# 生产化编排模板：PostgreSQL + Redis 8.12.2 + RabbitMQ 4.4.2 + 应用 + Nginx TLS 终止
+# 1. 复制 .env.example 为 .env 并填写 DB_PASSWORD、REDIS_PASSWORD、RABBITMQ_PASSWORD 与支付渠道配置
 # 2. 将证书放到 deploy/nginx/certs/fullchain.pem 与 privkey.pem
 # 3. docker compose up -d --build
 
 services:
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-ecommerce}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?请在 .env 中配置 RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    networks:
+      - ecommerce
+
   redis:
     image: redis:8.12.2-alpine
     restart: unless-stopped
@@ -58,6 +75,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     environment:
       DB_HOST: db
       DB_PORT: "5432"
@@ -70,6 +89,13 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 REDIS_PASSWORD}
       REDIS_DATABASE: ${REDIS_DATABASE:-0}
       APP_REDIS_ENABLED: ${APP_REDIS_ENABLED:-true}
+      # RabbitMQ 4.4.2：订单超时延迟消息与死信队列；故障时由数据库定时扫描兜底
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:-ecommerce}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?请在 .env 中配置 RABBITMQ_PASSWORD}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/}
+      APP_MQ_ENABLED: ${APP_MQ_ENABLED:-true}
       SERVER_PORT: "8080"
       # 经 Nginx TLS 终止，Session Cookie 必须仅通过 HTTPS 发送
       APP_COOKIE_SECURE: "true"
@@ -143,6 +169,7 @@ services:
 volumes:
   pgdata:
   redisdata:
+  rabbitmqdata:
   nginx-logs:
 
 networks:
