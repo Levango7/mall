@@ -62,6 +62,16 @@ Spring Boot 4.2.1 + Java 25 + MyBatis + PostgreSQL + Flyway + 原生 HTML/Bootst
 - JDK 25+（LTS，编译目标 `release 25`；容器构建与运行镜像使用 Eclipse Temurin 25）
 - Maven 3.6+
 - PostgreSQL 12+（当前在 Docker `postgres:16` 上验证）
+- Redis 8.12.2（共享 Session、商品缓存、布隆过滤器与登录限流）
+
+启动 Redis（示例）：
+
+```powershell
+docker run -d --name ecommerce-redis `
+  -p 6379:6379 `
+  -v ecommerce-redis-data:/data `
+  redis:8.12.2-alpine redis-server --appendonly yes --requirepass <你的本地Redis口令>
+```
 
 启动数据库容器（示例）：
 
@@ -89,6 +99,7 @@ docker exec -e PGPASSWORD=<你的本地口令> ecommerce-pg psql -U ecommerce -d
 ```powershell
 cd "F:\Agent\TRAE CN\workspace\e_business"
 $env:DB_PASSWORD = "<你的本地口令>"
+$env:REDIS_PASSWORD = "<你的本地Redis口令>"
 mvn spring-boot:run
 ```
 
@@ -97,8 +108,11 @@ mvn spring-boot:run
 ```powershell
 mvn clean package
 $env:DB_PASSWORD = "<你的本地口令>"
+$env:REDIS_PASSWORD = "<你的本地Redis口令>"
 java -jar target\e-commerce-1.0-SNAPSHOT.jar
 ```
+
+本地 Redis 未设置口令时不要设置 `REDIS_PASSWORD`（留空即可）。共享 Session 依赖 Redis，Redis 不可用时登录态接口会失败；商品读取与登录限流会自动降级。
 
 访问：
 
@@ -125,17 +139,33 @@ java -jar target\e-commerce-1.0-SNAPSHOT.jar
 | `ALIPAY_APP_ID` / `ALIPAY_PRIVATE_KEY` / `ALIPAY_PUBLIC_KEY` | 空 | 支付宝凭证；也可用 `*_PATH` 指向仓库外的密钥文件 |
 | `APP_DEMO_ADMIN_ENABLED` / `APP_DEMO_ADMIN_PASSWORD` | `true` / 无（创建管理员时必填） | 本地演示管理员 |
 | `APP_CSRF_ENABLED` | `true` | 是否校验 CSRF Token；仅隔离测试可关闭，生产必须开启 |
-| `APP_LOGIN_MAX_FAILURES` / `APP_LOGIN_WINDOW_MINUTES` | `5` / `10` | 同一用户名+来源 IP 的失败锁定阈值与窗口 |
+| `APP_LOGIN_MAX_FAILURES` / `APP_LOGIN_WINDOW_MINUTES` | `5` / `10` | 同一用户名+来源 IP 的失败锁定阈值与窗口（Redis 共享计数，故障回退本地内存） |
 | `APP_COOKIE_SECURE` | `false` | 生产 HTTPS 下设为 `true`，仅通过 HTTPS 发送 Session Cookie |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_DATABASE` | `localhost` / `6379` / `0` | Redis 8.12.2 连接地址 |
+| `REDIS_PASSWORD` | 空 | Redis 口令；生产必须设置强口令 |
+| `APP_REDIS_ENABLED` | `true` | 缓存/布隆过滤器/登录限流的 Redis 开关；设为 `false` 时回退数据库与本地内存（共享 Session 仍依赖 Redis） |
+| `APP_REDIS_PRODUCT_DETAIL_TTL_SECONDS` / `APP_REDIS_PRODUCT_SKU_TTL_SECONDS` / `APP_REDIS_CATEGORY_ACTIVE_TTL_SECONDS` | `600` / `600` / `1800` | 商品详情、SKU 视图、启用分类列表缓存基础 TTL（叠加 ±15% 随机抖动） |
+| `APP_REDIS_NULL_TTL_SECONDS` | `30` | 空结果短缓存 TTL，防止缓存穿透 |
+| `APP_REDIS_BLOOM_EXPECTED_INSERTIONS` / `APP_REDIS_BLOOM_FALSE_POSITIVE_RATE` | `200000` / `0.01` | 商品 ID 布隆过滤器容量与误判率 |
+| `APP_REDIS_CIRCUIT_OPEN_MILLIS` | `5000` | Redis 故障熔断降级时长 |
 
 ## 安全基线
 
 - 所有 POST/PUT/DELETE/PATCH `/api/**` 请求（含登录、注册、退款）都必须携带 Session 级 CSRF Token：请求头 `X-CSRF-TOKEN` 或表单参数 `_csrf`。前端会自动通过 `GET /api/user/csrf-token` 获取并在失效后重试。
 - 支付异步通知 `/api/payment/notify` 不使用 CSRF，但必须通过支付宝签名、AppID、金额和状态校验。
 - 登录成功后旧 Session 失效并轮换 CSRF Token；Session Cookie 设置 HttpOnly、SameSite=Lax，生产 HTTPS 环境必须设置 `APP_COOKIE_SECURE=true`。
-- 登录按"用户名 + 来源 IP"进行单机内存失败计数，默认 5 次失败后锁定 10 分钟，成功登录清零；多实例部署应在 Redis/网关层实现共享限流。
+- 登录按"用户名 + 来源 IP"进行失败计数：Redis 可用时通过 Lua 脚本原子计数并多实例共享，默认 5 次失败后锁定 10 分钟，成功登录清零；Redis 故障时熔断并回退单机内存计数。
 - 已设置 `Content-Security-Policy`、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`；错误响应不返回堆栈、SQL 或绑定详情。
-- 生产部署应由 Nginx/网关终止 HTTPS，并限制只允许代理访问应用端口；当前 `remoteAddr` 限流不信任 `X-Forwarded-For`。
+- 生产部署应由 Nginx/网关终止 HTTPS，并限制只允许代理访问应用端口；当前登录限流不信任 `X-Forwarded-For`，经代理后 `remoteAddr` 为代理地址，按真实客户端 IP 的限流由 Nginx 网关层承担。
+
+## 缓存与共享会话（Redis 8.12.2）
+
+- **共享 Session**：Spring Session Redis 存储，命名空间 `ecommerce:session`；同一登录态可在多个应用实例间共享，退出登录或改密会立即在所有实例失效。Cookie 名 `SESSION`，路径与上下文 `/ecommerce` 一致。
+- **读缓存范围**：商品详情 `product:detail:{id}`、SKU 视图 `product:skus:{id}`、启用分类列表 `category:active`。Redis 只做读加速，唯一业务真相始终是 PostgreSQL；商品/SKU/分类维护、下单扣库存、取消/超时关单、退款回补库存都会在事务提交后失效对应缓存。
+- **防缓存穿透**：商品 ID 布隆过滤器（Redis Bitmap，启动时全量预热，新增商品即时写入）+ 不存在 ID 的空结果短 TTL 缓存（默认 30 秒）。布隆过滤器判定不存在时直接返回 404，不查库也不写缓存。
+- **防缓存击穿**：热点 Key 未命中时通过 Redis `SET NX` 互斥锁只允许一个请求回源重建，其他请求短暂等待缓存回填，避免并发打满数据库。
+- **防缓存雪崩**：分级 TTL（详情/SKU 10 分钟、分类 30 分钟、空结果 30 秒）叠加 ±15% 随机抖动。
+- **熔断降级**：Redis 连接/命令失败后短时熔断（默认 5 秒），熔断期间商品读取/分类列表直接回源 PostgreSQL、登录限流回退本地内存计数，应用不因缓存故障整体不可用；Session 属于登录态强依赖，Redis 不可用时登录与需登录接口会失败（生产需保证 Redis 持久化与可用性）。
 
 ## 数据库与迁移
 
@@ -262,14 +292,14 @@ $env:DOUYIN_H5_APP_URL = "https://<已配置的 H5 域名>"
 
 仓库提供 [Dockerfile](Dockerfile)、[docker-compose.yml](docker-compose.yml)、[.env.example](.env.example) 与 [Nginx 模板](deploy/nginx/conf.d/ecommerce.conf)：
 
-1. 复制 `.env.example` 为 `.env`，填写 `DB_PASSWORD`、`APP_PAYMENT_PROVIDER` 和对应渠道凭证；生产禁止使用 `mock`。
+1. 复制 `.env.example` 为 `.env`，填写 `DB_PASSWORD`、`REDIS_PASSWORD`、`APP_PAYMENT_PROVIDER` 和对应渠道凭证；生产禁止使用 `mock`。
 2. 将支付私钥/公钥/APIv3 密钥放到 `secrets/`（已 gitignore），在 `.env` 中使用 `*_PATH=/run/secrets/...`。
 3. 将 TLS 证书放到 `deploy/nginx/certs/fullchain.pem` 与 `privkey.pem`，按需修改 Nginx `server_name`。
-4. 执行 `docker compose up -d --build`。应用仅在 Compose 内网暴露 8080，公网只经 Nginx 的 80/443 访问。
+4. 执行 `docker compose up -d --build`。Compose 编排 PostgreSQL 16、Redis 8.12.2（AOF 持久化 + volatile-lru）、应用与 Nginx；应用仅在 Compose 内网暴露 8080，公网只经 Nginx 的 80/443 访问。
 5. 首次部署可临时设置 `APP_DEMO_ADMIN_ENABLED=true` 与 `APP_DEMO_ADMIN_PASSWORD` 创建管理员，完成后改回 `false` 并重启。
 6. 健康检查：`GET /ecommerce/actuator/health`（仅暴露 health，不返回配置细节），Docker 与 Nginx 已配置探活。
 
-Nginx 会设置 HSTS 并传递 `X-Forwarded-For`，但应用当前的登录限流仍按直接连接地址计数；多实例或需要按真实客户端 IP 限流时，应在网关层实现共享限流。
+Nginx 会设置 HSTS 并传递 `X-Forwarded-For`；Redis 已承担多实例共享会话与登录限流，但应用 `remoteAddr` 限流不信任转发头，按真实客户端 IP 的限流需在 Nginx 网关层配置。
 
 ## 测试
 
@@ -278,7 +308,7 @@ $env:DB_PASSWORD = "<你的本地口令>"
 mvn test
 ```
 
-测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；当前全量 183 项测试，覆盖：
+测试使用真实 PostgreSQL 的独立库 `ecommerce_test`（需容器已启动、测试库已创建）；基线测试不依赖外部 Redis（关闭 Redis 缓存/限流并排除 Redis Session 自动配置）。当前全量 185 项测试（另有 6 项真实 Redis 集成用例默认跳过：启动本地 Redis 8.12.2 监听 16379 后设置 `REDIS_TEST_ENABLED=true` 运行），覆盖：
 
 - 未登录、普通用户和管理员的接口授权；
 - BCrypt、用户响应脱敏、重复用户名，以及当前用户资料更新、原密码校验、改密后会话失效；
@@ -308,7 +338,8 @@ mvn test
 - 明细退款试算/超数量/跨订单/模式冲突、7 天售后窗口、退货物流与确认收货、部分退款尾差、整单返券、库存回补与重复通知幂等；
 - 售后凭证上传/列表/删除、非本人拒绝、状态限制与文件清理，售后时间线覆盖申请/拒绝/审批/退货/收货/渠道结果及操作人；
 - 管理员售后工作台：买家用户名可见性、买家数据隔离、页面/导航/操作契约、筛选分页与审批收货同步操作；
-- 前端页面冒烟：商品搜索/分类/价格区间/排序/分页、商品详情/SKU、地址簿与结算选地址、管理端经营概览、商品/SKU 配置与分类维护、结算选券、订单分页/倒计时/改地址/再次购买/物流/明细售后与退货操作、售后凭证与进度入口、领券中心与我的优惠券、管理端评价管理（含商家回复）与券管理契约标记。
+- 前端页面冒烟：商品搜索/分类/价格区间/排序/分页、商品详情/SKU、地址簿与结算选地址、管理端经营概览、商品/SKU 配置与分类维护、结算选券、订单分页/倒计时/改地址/再次购买/物流/明细售后与退货操作、售后凭证与进度入口、领券中心与我的优惠券、管理端评价管理（含商家回复）与券管理契约标记；
+- Redis 降级：Redis 不可达时应用启动、商品/分类/SKU 读取回源 PostgreSQL 且数据不陈旧、登录限流回退本地内存；真实 Redis 8.12.2 用例覆盖商品/分类缓存与提交后失效、布隆过滤器拦截不存在 ID、空结果短缓存、热点 Key 互斥重建、Lua 原子限流（含登录接口 429）。
 
 微信/抖音测试使用临时 RSA 密钥、本地假 HTTP 网关和测试通知，不访问真实商户接口。由于当前没有商户资料，**尚未进行真实微信/抖音付款、退款或公网回调验证**。
 

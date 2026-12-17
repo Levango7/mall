@@ -1,5 +1,6 @@
 package com.example.ecommerce.service.impl;
 
+import com.example.ecommerce.cache.ProductCatalogCache;
 import com.example.ecommerce.common.BusinessException;
 import com.example.ecommerce.common.MoneyAllocator;
 import com.example.ecommerce.dto.CartItemView;
@@ -65,6 +66,7 @@ public class OrderServiceImpl implements OrderService {
     private final ProductReviewMapper productReviewMapper;
     private final CartService cartService;
     private final CouponService couponService;
+    private final ProductCatalogCache productCatalogCache;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
     private final long timeoutMinutes;
@@ -77,6 +79,7 @@ public class OrderServiceImpl implements OrderService {
                             ProductReviewMapper productReviewMapper,
                             CartService cartService,
                             CouponService couponService,
+                            ProductCatalogCache productCatalogCache,
                             PlatformTransactionManager transactionManager,
                             ObjectMapper objectMapper,
                             @Value("${app.order.timeout-minutes:30}") long timeoutMinutes) {
@@ -90,6 +93,7 @@ public class OrderServiceImpl implements OrderService {
         this.productReviewMapper = productReviewMapper;
         this.cartService = cartService;
         this.couponService = couponService;
+        this.productCatalogCache = productCatalogCache;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.objectMapper = objectMapper;
         this.timeoutMinutes = timeoutMinutes;
@@ -295,6 +299,10 @@ public class OrderServiceImpl implements OrderService {
             orderItemMapper.insert(item);
         }
         cartService.deletePurchasedItems(userId, request.getCartIds());
+        for (OrderItem item : orderItems) {
+            // 扣减库存后失效商品详情/SKU 缓存，事务提交后执行
+            productCatalogCache.evictProduct(item.getProductId());
+        }
         log.info("Order created: orderId={}, userId={}, itemCount={}", order.getId(), userId, orderItems.size());
         return createView(order);
     }
@@ -397,6 +405,7 @@ public class OrderServiceImpl implements OrderService {
         } else {
             productMapper.increaseStock(item.getProductId(), item.getQuantity());
         }
+        productCatalogCache.evictProduct(item.getProductId());
     }
 
     private Map<Long, Map<String, String>> loadSkuSpecSnapshots(List<CartItemView> carts) {

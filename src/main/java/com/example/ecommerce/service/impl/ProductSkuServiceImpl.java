@@ -1,5 +1,6 @@
 package com.example.ecommerce.service.impl;
 
+import com.example.ecommerce.cache.ProductCatalogCache;
 import com.example.ecommerce.common.BusinessException;
 import com.example.ecommerce.dto.ProductSkuView;
 import com.example.ecommerce.dto.SkuConfigRequest;
@@ -33,10 +34,13 @@ public class ProductSkuServiceImpl implements ProductSkuService {
 
     private final ProductMapper productMapper;
     private final ProductSkuMapper productSkuMapper;
+    private final ProductCatalogCache productCatalogCache;
 
-    public ProductSkuServiceImpl(ProductMapper productMapper, ProductSkuMapper productSkuMapper) {
+    public ProductSkuServiceImpl(ProductMapper productMapper, ProductSkuMapper productSkuMapper,
+                                 ProductCatalogCache productCatalogCache) {
         this.productMapper = productMapper;
         this.productSkuMapper = productSkuMapper;
+        this.productCatalogCache = productCatalogCache;
     }
 
     @Override
@@ -44,10 +48,15 @@ public class ProductSkuServiceImpl implements ProductSkuService {
         if (productId == null) {
             throw BusinessException.badRequest("商品 ID 不能为空");
         }
-        Product product = productMapper.findById(productId);
+        // 先读商品详情缓存（未命中时由布隆过滤器拦截不存在 ID），再读 SKU 视图缓存
+        Product product = productCatalogCache.findProduct(productId, () -> productMapper.findById(productId));
         if (product == null) {
             throw BusinessException.notFound("商品不存在");
         }
+        return productCatalogCache.findProductSkus(productId, () -> buildProductSkuView(productId, product));
+    }
+
+    private ProductSkuView buildProductSkuView(Long productId, Product product) {
         ProductSkuView view = new ProductSkuView();
         view.setProductId(productId);
         boolean hasSku = Boolean.TRUE.equals(product.getHasSku());
@@ -261,6 +270,7 @@ public class ProductSkuServiceImpl implements ProductSkuService {
         }
 
         recomputeAggregate(productId);
+        productCatalogCache.evictProduct(productId);
     }
 
     @Override
@@ -295,6 +305,7 @@ public class ProductSkuServiceImpl implements ProductSkuService {
             throw BusinessException.notFound("SKU 不存在");
         }
         recomputeAggregate(productId);
+        productCatalogCache.evictProduct(productId);
     }
 
     /** 回写商品展示价（最低 SKU 价）与汇总库存 */

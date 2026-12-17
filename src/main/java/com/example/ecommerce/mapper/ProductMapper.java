@@ -12,6 +12,8 @@ import java.util.List;
 public interface ProductMapper {
     Product findById(Long id);
     List<Product> findAll();
+    /** 全量商品 ID，用于启动时预热布隆过滤器 */
+    List<Long> findAllIds();
     List<Product> findByIds(@Param("ids") Collection<Long> ids);
 
     /** 商品分页查询；status 为空时不过滤状态（管理端），keyword 同时匹配名称与描述 */

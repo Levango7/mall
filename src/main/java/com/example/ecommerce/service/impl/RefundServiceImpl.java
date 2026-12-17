@@ -1,5 +1,6 @@
 package com.example.ecommerce.service.impl;
 
+import com.example.ecommerce.cache.ProductCatalogCache;
 import com.example.ecommerce.common.BusinessException;
 import com.example.ecommerce.common.MoneyAllocator;
 import com.example.ecommerce.dto.OrderItemView;
@@ -79,6 +80,7 @@ public class RefundServiceImpl implements RefundService {
     private final ProductMapper productMapper;
     private final ProductSkuMapper productSkuMapper;
     private final CouponService couponService;
+    private final ProductCatalogCache productCatalogCache;
     private final PaymentGatewayRegistry gatewayRegistry;
     private final TransactionTemplate transactionTemplate;
     private final int completedRefundDays;
@@ -93,6 +95,7 @@ public class RefundServiceImpl implements RefundService {
                              UserMapper userMapper,
                              ProductMapper productMapper, ProductSkuMapper productSkuMapper,
                              CouponService couponService,
+                             ProductCatalogCache productCatalogCache,
                              PaymentGatewayRegistry gatewayRegistry,
                              PlatformTransactionManager transactionManager,
                              @Value("${app.after-sale.completed-days:7}") int completedRefundDays,
@@ -109,6 +112,7 @@ public class RefundServiceImpl implements RefundService {
         this.productMapper = productMapper;
         this.productSkuMapper = productSkuMapper;
         this.couponService = couponService;
+        this.productCatalogCache = productCatalogCache;
         this.gatewayRegistry = gatewayRegistry;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.completedRefundDays = Math.max(completedRefundDays, 0);
@@ -872,6 +876,7 @@ public class RefundServiceImpl implements RefundService {
                 } else {
                     productMapper.increaseStock(item.getProductId(), item.getQuantity());
                 }
+                productCatalogCache.evictProduct(item.getProductId());
             }
             orderMapper.updateStatusIfCurrent(order.getId(), current, OrderStatus.REFUNDED);
             // 全额退款完成后返还已核销的优惠券
@@ -923,6 +928,7 @@ public class RefundServiceImpl implements RefundService {
                 } else {
                     productMapper.increaseStock(orderItem.getProductId(), refundItem.getQuantity());
                 }
+                productCatalogCache.evictProduct(orderItem.getProductId());
             }
             if (refundMapper.markStockRestoredIfNot(refund.getId()) != 1) {
                 throw new IllegalStateException("退款单库存回补标记更新失败: " + refund.getRefundNo());

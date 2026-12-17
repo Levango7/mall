@@ -1,5 +1,7 @@
 package com.example.ecommerce.service.impl;
 
+import com.example.ecommerce.cache.ProductCatalogCache;
+import com.example.ecommerce.cache.RedisBloomFilter;
 import com.example.ecommerce.common.BusinessException;
 import com.example.ecommerce.dto.PageView;
 import com.example.ecommerce.entity.Product;
@@ -20,17 +22,22 @@ public class ProductServiceImpl implements ProductService {
     private final ProductMapper productMapper;
     private final ProductSkuMapper productSkuMapper;
     private final CategoryMapper categoryMapper;
+    private final ProductCatalogCache productCatalogCache;
+    private final RedisBloomFilter bloomFilter;
 
     public ProductServiceImpl(ProductMapper productMapper, ProductSkuMapper productSkuMapper,
-                              CategoryMapper categoryMapper) {
+                              CategoryMapper categoryMapper, ProductCatalogCache productCatalogCache,
+                              RedisBloomFilter bloomFilter) {
         this.productMapper = productMapper;
         this.productSkuMapper = productSkuMapper;
         this.categoryMapper = categoryMapper;
+        this.productCatalogCache = productCatalogCache;
+        this.bloomFilter = bloomFilter;
     }
 
     @Override
     public Product findById(Long id) {
-        return productMapper.findById(id);
+        return productCatalogCache.findProduct(id, () -> productMapper.findById(id));
     }
 
     @Override
@@ -113,6 +120,8 @@ public class ProductServiceImpl implements ProductService {
         // 新建商品默认单规格；多规格必须通过 SKU 配置接口启用
         product.setHasSku(false);
         productMapper.insert(product);
+        bloomFilter.addProductId(product.getId());
+        productCatalogCache.evictProduct(product.getId());
         return productMapper.findById(product.getId());
     }
 
@@ -149,6 +158,7 @@ public class ProductServiceImpl implements ProductService {
             }
         }
         productMapper.update(existing);
+        productCatalogCache.evictProduct(existing.getId());
     }
 
     @Override
@@ -160,9 +170,11 @@ public class ProductServiceImpl implements ProductService {
         }
         if (productSkuMapper.countByProductId(id) > 0) {
             productMapper.updateStatus(id, 0);
+            productCatalogCache.evictProduct(id);
             return;
         }
         productMapper.delete(id);
+        productCatalogCache.evictProduct(id);
     }
 
     private String normalizeName(String name) {

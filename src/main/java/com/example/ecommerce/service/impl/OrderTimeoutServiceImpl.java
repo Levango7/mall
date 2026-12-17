@@ -1,5 +1,6 @@
 package com.example.ecommerce.service.impl;
 
+import com.example.ecommerce.cache.ProductCatalogCache;
 import com.example.ecommerce.dto.OrderStatus;
 import com.example.ecommerce.entity.Order;
 import com.example.ecommerce.entity.OrderItem;
@@ -32,12 +33,14 @@ public class OrderTimeoutServiceImpl implements OrderTimeoutService {
     private final ProductSkuMapper productSkuMapper;
     private final PaymentMapper paymentMapper;
     private final CouponService couponService;
+    private final ProductCatalogCache productCatalogCache;
     private final TransactionTemplate transactionTemplate;
     private final long timeoutMillis;
 
     public OrderTimeoutServiceImpl(OrderMapper orderMapper, OrderItemMapper orderItemMapper,
                                    ProductMapper productMapper, ProductSkuMapper productSkuMapper,
                                    PaymentMapper paymentMapper, CouponService couponService,
+                                   ProductCatalogCache productCatalogCache,
                                    PlatformTransactionManager transactionManager,
                                    @Value("${app.order.timeout-minutes:30}") long timeoutMinutes) {
         this.orderMapper = orderMapper;
@@ -46,6 +49,7 @@ public class OrderTimeoutServiceImpl implements OrderTimeoutService {
         this.productSkuMapper = productSkuMapper;
         this.paymentMapper = paymentMapper;
         this.couponService = couponService;
+        this.productCatalogCache = productCatalogCache;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.timeoutMillis = Math.max(timeoutMinutes, 1) * 60L * 1000L;
     }
@@ -105,6 +109,7 @@ public class OrderTimeoutServiceImpl implements OrderTimeoutService {
             } else {
                 productMapper.increaseStock(item.getProductId(), item.getQuantity());
             }
+            productCatalogCache.evictProduct(item.getProductId());
         }
         couponService.releaseForOrder(orderId);
         // 关闭未完成支付单，降低关单后仍收到支付成功回调的概率；若仍发生则由回调标记异常人工退款

@@ -30,7 +30,9 @@ public class SecurityConfig {
                                                          ObjectMapper objectMapper) {
         FilterRegistrationBean<CsrfFilter> registration =
                 new FilterRegistrationBean<>(new CsrfFilter(repository, properties, objectMapper));
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+        // 必须晚于 Spring Session 的 SessionRepositoryFilter（默认顺序 HIGHEST_PRECEDENCE + 50），
+        // 否则 CSRF 过滤器拿到的还是容器原始请求，读不到 Redis 会话中的 Token。
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 60);
         registration.addUrlPatterns("/api/*");
         return registration;
     }

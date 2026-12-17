@@ -1,5 +1,6 @@
 package com.example.ecommerce.service.impl;
 
+import com.example.ecommerce.cache.CategoryCache;
 import com.example.ecommerce.common.BusinessException;
 import com.example.ecommerce.dto.CategoryRequest;
 import com.example.ecommerce.entity.Category;
@@ -13,14 +14,16 @@ import java.util.List;
 @Service
 public class CategoryServiceImpl implements CategoryService {
     private final CategoryMapper categoryMapper;
+    private final CategoryCache categoryCache;
 
-    public CategoryServiceImpl(CategoryMapper categoryMapper) {
+    public CategoryServiceImpl(CategoryMapper categoryMapper, CategoryCache categoryCache) {
         this.categoryMapper = categoryMapper;
+        this.categoryCache = categoryCache;
     }
 
     @Override
     public List<Category> listActive() {
-        return categoryMapper.findActive();
+        return categoryCache.getActiveList(categoryMapper::findActive);
     }
 
     @Override
@@ -40,6 +43,7 @@ public class CategoryServiceImpl implements CategoryService {
         category.setSortNo(request.getSortNo() == null ? 0 : request.getSortNo());
         category.setStatus(normalizeStatus(request.getStatus(), 1));
         categoryMapper.insert(category);
+        categoryCache.evictActiveList();
         return categoryMapper.findById(category.getId());
     }
 
@@ -60,6 +64,7 @@ public class CategoryServiceImpl implements CategoryService {
             existing.setStatus(normalizeStatus(request.getStatus(), 1));
         }
         categoryMapper.update(existing);
+        categoryCache.evictActiveList();
         return categoryMapper.findById(id);
     }
 
@@ -71,6 +76,7 @@ public class CategoryServiceImpl implements CategoryService {
             throw BusinessException.conflict("CATEGORY_IN_USE", "该分类下仍有商品，请先调整商品分类");
         }
         categoryMapper.delete(id);
+        categoryCache.evictActiveList();
     }
 
     private Category requireCategory(Long id) {

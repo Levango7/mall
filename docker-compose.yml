@@ -1,9 +1,36 @@
-# 生产化编排模板：PostgreSQL + 应用 + Nginx TLS 终止
-# 1. 复制 .env.example 为 .env 并填写口令与支付渠道配置
+# 生产化编排模板：PostgreSQL + Redis 8.12.2 + 应用 + Nginx TLS 终止
+# 1. 复制 .env.example 为 .env 并填写 DB_PASSWORD、REDIS_PASSWORD 与支付渠道配置
 # 2. 将证书放到 deploy/nginx/certs/fullchain.pem 与 privkey.pem
 # 3. docker compose up -d --build
 
 services:
+  redis:
+    image: redis:8.12.2-alpine
+    restart: unless-stopped
+    # AOF 持久化保障重启后会话仍可用；volatile-lru 只淘汰带 TTL 的缓存/会话 Key，
+    # 保护无 TTL 的布隆过滤器位图不被淘汰，避免商品读路径误判。
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?请在 .env 中配置 REDIS_PASSWORD}
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-512mb}
+      - --maxmemory-policy
+      - volatile-lru
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?请在 .env 中配置 REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - redisdata:/data
+    networks:
+      - ecommerce
+
   db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -29,12 +56,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       DB_HOST: db
       DB_PORT: "5432"
       DB_NAME: ${DB_NAME:-ecommerce}
       DB_USER: ${DB_USER:-ecommerce}
       DB_PASSWORD: ${DB_PASSWORD:?请在 .env 中配置 DB_PASSWORD}
+      # Redis 8.12.2：共享 Session、商品缓存、布隆过滤器与登录限流
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 REDIS_PASSWORD}
+      REDIS_DATABASE: ${REDIS_DATABASE:-0}
+      APP_REDIS_ENABLED: ${APP_REDIS_ENABLED:-true}
       SERVER_PORT: "8080"
       # 经 Nginx TLS 终止，Session Cookie 必须仅通过 HTTPS 发送
       APP_COOKIE_SECURE: "true"
@@ -107,6 +142,7 @@ services:
 
 volumes:
   pgdata:
+  redisdata:
   nginx-logs:
 
 networks:
