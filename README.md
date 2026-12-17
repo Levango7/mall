@@ -1,6 +1,6 @@
 # 青屿商城（HEAN MALL）
 
-Spring Boot 2.7 + MyBatis + PostgreSQL + Flyway + 原生 HTML/Bootstrap 的单体电商演示项目。
+Spring Boot 4.2.1 + Java 25 + MyBatis + PostgreSQL + Flyway + 原生 HTML/Bootstrap 的单体电商演示项目。
 
 ## 已实现
 
@@ -59,7 +59,7 @@ Spring Boot 2.7 + MyBatis + PostgreSQL + Flyway + 原生 HTML/Bootstrap 的单�
 
 ## 环境要求
 
-- JDK 8+（当前已在 JDK 17 上验证运行）
+- JDK 25+（LTS，编译目标 `release 25`；容器构建与运行镜像使用 Eclipse Temurin 25）
 - Maven 3.6+
 - PostgreSQL 12+（当前在 Docker `postgres:16` 上验证）
 

@@ -1,7 +1,7 @@
 package com.example.ecommerce.dto;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /** 买家填写退货物流 */
 public class RefundReturnShipRequest {

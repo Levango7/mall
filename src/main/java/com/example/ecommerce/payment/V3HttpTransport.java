@@ -1,7 +1,8 @@
 package com.example.ecommerce.payment;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -42,12 +43,13 @@ public class V3HttpTransport {
     }
 
     public JsonNode post(String path, Object body) {
+        String json;
         try {
-            String json = objectMapper.writeValueAsString(body);
-            return execute("POST", path, json);
-        } catch (IOException ex) {
+            json = objectMapper.writeValueAsString(body);
+        } catch (JacksonException ex) {
             throw new ChannelHttpException("序列化支付请求失败", ex);
         }
+        return execute("POST", path, json);
     }
 
     public JsonNode get(String path) {

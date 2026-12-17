@@ -1,6 +1,6 @@
 package com.example.ecommerce.dto;
 
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.Size;
 
 /**
  * 异常支付单人工处理请求。

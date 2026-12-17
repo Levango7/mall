@@ -4,7 +4,7 @@ import com.example.ecommerce.security.CsrfFilter;
 import com.example.ecommerce.security.CsrfTokenRepository;
 import com.example.ecommerce.security.SecurityHeadersFilter;
 import com.example.ecommerce.security.SecurityProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;

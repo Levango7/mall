@@ -1,7 +1,7 @@
 package com.example.ecommerce.dto;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /** 未支付订单修改收货信息 */
 public class UpdateOrderAddressRequest {

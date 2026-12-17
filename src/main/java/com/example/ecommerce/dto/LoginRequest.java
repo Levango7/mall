@@ -1,6 +1,6 @@
 package com.example.ecommerce.dto;
 
-import javax.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotBlank;
 
 public class LoginRequest {
     @NotBlank(message = "用户名不能为空")

@@ -1,7 +1,7 @@
 package com.example.ecommerce.dto;
 
-import javax.validation.constraints.Min;
-import javax.validation.constraints.NotNull;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 
 /** 售后申请中的单个订单明细及数量 */
 public class RefundItemRequest {

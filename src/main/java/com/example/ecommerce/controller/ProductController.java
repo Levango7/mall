@@ -13,8 +13,8 @@ import com.example.ecommerce.service.ProductService;
 import com.example.ecommerce.service.ProductSkuService;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpSession;
-import javax.validation.Valid;
+import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.util.List;
 

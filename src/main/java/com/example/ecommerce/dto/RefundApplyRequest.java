@@ -1,9 +1,9 @@
 package com.example.ecommerce.dto;
 
-import javax.validation.constraints.DecimalMin;
-import javax.validation.constraints.Digits;
-import javax.validation.constraints.NotNull;
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -19,7 +19,7 @@ public class RefundApplyRequest {
     private Integer refundType;
 
     /** 明细模式；为空或空列表时兼容旧的金额模式 */
-    @javax.validation.Valid
+    @jakarta.validation.Valid
     private List<RefundItemRequest> items;
 
     @Size(max = 200, message = "退款原因不能超过 200 字")

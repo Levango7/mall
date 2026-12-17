@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# 构建阶段：与运行阶段保持 Java 8，产物为可执行 fat jar
-FROM maven:3.9-eclipse-temurin-8 AS build
+# 构建阶段：与运行阶段保持 Java 25（LTS），产物为可执行 fat jar
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /build
 # 国内网络使用阿里云镜像；海外构建可替换 deploy/maven/settings.xml
 COPY deploy/maven/settings.xml /root/.m2/settings.xml
@@ -10,7 +10,7 @@ RUN mvn -B -q -DskipTests dependency:go-offline
 COPY src ./src
 RUN mvn -B -q -DskipTests package
 
-FROM eclipse-temurin:8-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 RUN apk add --no-cache tzdata \
     && addgroup -S app \
     && adduser -S -G app app

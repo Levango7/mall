@@ -30,6 +30,7 @@ import com.example.ecommerce.service.RefundService;
 import com.example.ecommerce.service.OrderTimeoutService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -37,7 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -66,7 +67,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final CouponService couponService;
     private final TransactionTemplate transactionTemplate;
     private final TransactionTemplate auditTemplate;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestClient restClient = RestClient.create();
 
     public PaymentServiceImpl(PaymentMapper paymentMapper, PaymentNotifyLogMapper paymentNotifyLogMapper,
                               OrderMapper orderMapper, PaymentGatewayRegistry gatewayRegistry,
@@ -398,7 +399,12 @@ public class PaymentServiceImpl implements PaymentService {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         notify.forEach(form::add);
         String mockNotifyUrl = urls.getBaseUrl() + "/api/payment/notify/mock";
-        String reply = restTemplate.postForObject(mockNotifyUrl, form, String.class);
+        String reply = restClient.post()
+                .uri(mockNotifyUrl)
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .body(form)
+                .retrieve()
+                .body(String.class);
         if (!PaymentNotifyResult.SUCCESS.equals(reply)) {
             throw BusinessException.conflict("PAYMENT_NOTIFY_FAILED", "模拟支付回调处理失败");
         }

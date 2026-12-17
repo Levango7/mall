@@ -1,7 +1,7 @@
 package com.example.ecommerce.payment;
 
 import com.example.ecommerce.payment.PaymentGatewayProperties.Douyin;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import java.net.URLEncoder;
 import java.security.PrivateKey;

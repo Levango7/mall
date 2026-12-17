@@ -1,9 +1,9 @@
 package com.example.ecommerce.dto;
 
-import javax.validation.constraints.Email;
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Pattern;
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 /** 当前登录用户更新联系资料请求；用户名与角色不在此接口中修改 */
 public class ProfileUpdateRequest {

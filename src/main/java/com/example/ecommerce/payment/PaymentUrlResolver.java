@@ -2,7 +2,7 @@ package com.example.ecommerce.payment;
 
 import org.springframework.stereotype.Component;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * 解析回调地址：配置了固定地址时优先使用（真实沙箱需公网可达），

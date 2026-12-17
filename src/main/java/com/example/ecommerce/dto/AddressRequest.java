@@ -1,8 +1,8 @@
 package com.example.ecommerce.dto;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Pattern;
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 /** 地址簿新增/编辑请求 */
 public class AddressRequest {

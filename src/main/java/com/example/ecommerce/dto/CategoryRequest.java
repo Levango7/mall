@@ -1,7 +1,7 @@
 package com.example.ecommerce.dto;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /** 分类新增/编辑请求 */
 public class CategoryRequest {
