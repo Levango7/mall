@@ -167,6 +167,7 @@ java -jar target\e-commerce-1.0-SNAPSHOT.jar
 | `APP_MQ_ENABLED` | `true` | 消息队列总开关；关闭后不监听、不发送，订单超时仅依赖数据库扫描 |
 | `APP_MQ_PUBLISH_BACKOFF_MILLIS` | `10000` | 发送失败后的退避时长，期间跳过发送避免阻塞下单 |
 | `APP_MQ_TIMEOUT_BUFFER_MILLIS` | `2000` | 延迟消息相对订单超时的额外缓冲，确保消费时订单已过期 |
+| `APP_REPLICAS` | `2` | Compose 中应用副本数；Nginx 1.30.9 通过 Docker DNS 动态发现，默认 2 副本实现应用层高可用 |
 
 ## 安全基线
 
@@ -316,18 +317,44 @@ $env:DOUYIN_H5_APP_URL = "https://<已配置的 H5 域名>"
 - **故障降级**：RabbitMQ 启动慢或不可用时应用照常启动（`missing-queues-fatal=false`、声明异常忽略），下单发送失败只记录限频告警并在退避期内跳过发送，绝不阻断下单；数据库定时扫描任务每 60 秒扫描 `order.timeout-scan-interval-ms` 到期的待支付订单作为最终兜底，多实例通过 Redis 分布式锁互斥，Redis 不可用时退化为本地执行且仍由行锁保证幂等。
 - **健康检查策略**：RabbitMQ 是非关键依赖（故障时数据库扫描仍能关单），不纳入 `/actuator/health`，避免 Broker 抖动导致整个应用被摘流或重启。
 
-## 生产部署（Docker Compose + Nginx）
+## 生产部署（Nginx 1.30.9 七层 + LVS/IPVS+Keepalived 四层）
 
-仓库提供 [Dockerfile](Dockerfile)、[docker-compose.yml](docker-compose.yml)、[.env.example](.env.example) 与 [Nginx 模板](deploy/nginx/conf.d/ecommerce.conf)：
+推荐接入拓扑（高可用、无单点）：
+
+```text
+客户端 -> 域名解析到 VIP
+          -> LVS Director 主/备（IPVS DR 模式四层转发 + Keepalived VRRP 漂移 VIP）
+            -> Nginx 1.30.9 Real Server x2（TLS 终止、限流、gzip、动态上游）
+              -> Spring Boot 应用实例 x2（无状态；Session/缓存/限流共享 Redis）
+                -> PostgreSQL 16（业务真相） / Redis 8.12.2（AOF + volatile-lru） / RabbitMQ 4.4.2（延迟关单 + 死信）
+```
+
+### 1. 单机/单域 Docker Compose 编排
+
+仓库提供 [Dockerfile](Dockerfile)、[docker-compose.yml](docker-compose.yml)、[.env.example](.env.example)、[Nginx 1.30.9 配置](deploy/nginx/conf.d/ecommerce.conf) 与 [LVS 配置/脚本](deploy/lvs/)：
 
 1. 复制 `.env.example` 为 `.env`，填写 `DB_PASSWORD`、`REDIS_PASSWORD`、`RABBITMQ_PASSWORD`、`APP_PAYMENT_PROVIDER` 和对应渠道凭证；生产禁止使用 `mock`。
 2. 将支付私钥/公钥/APIv3 密钥放到 `secrets/`（已 gitignore），在 `.env` 中使用 `*_PATH=/run/secrets/...`。
 3. 将 TLS 证书放到 `deploy/nginx/certs/fullchain.pem` 与 `privkey.pem`，按需修改 Nginx `server_name`。
-4. 执行 `docker compose up -d --build`。Compose 编排 PostgreSQL 16、Redis 8.12.2（AOF 持久化 + volatile-lru）、RabbitMQ 4.4.2（管理台未暴露到公网）、应用与 Nginx；应用仅在 Compose 内网暴露 8080，公网只经 Nginx 的 80/443 访问。
+4. 执行 `docker compose up -d --build`。Compose 编排 Nginx 1.30.9、应用（`APP_REPLICAS` 默认 2 副本）、PostgreSQL 16、Redis 8.12.2（AOF 持久化 + volatile-lru）、RabbitMQ 4.4.2（管理台未暴露到公网）；应用仅在 Compose 内网暴露 8080，公网只经 Nginx 的 80/443 访问。Nginx 使用 `resolver 127.0.0.11` + `upstream ... resolve` 动态感知应用副本扩缩容。
 5. 首次部署可临时设置 `APP_DEMO_ADMIN_ENABLED=true` 与 `APP_DEMO_ADMIN_PASSWORD` 创建管理员，完成后改回 `false` 并重启。
-6. 健康检查：`GET /ecommerce/actuator/health`（仅暴露 health，不返回配置细节），Docker 与 Nginx 已配置探活。
+6. 健康检查：Nginx 入口 `GET http://<host>/healthz`（固定 200），上游 `GET /ecommerce/actuator/health`（仅暴露 health，不返回配置细节，Redis/RabbitMQ 故障策略见上文），Docker 与 Nginx 已配置探活。
 
-Nginx 会设置 HSTS 并传递 `X-Forwarded-For`；Redis 已承担多实例共享会话与登录限流，但应用 `remoteAddr` 限流不信任转发头，按真实客户端 IP 的限流需在 Nginx 网关层配置。
+Nginx 1.30.9 网关能力（配置见 [ecommerce.conf](deploy/nginx/conf.d/ecommerce.conf)）：
+
+- **TLS 与跳转**：80 仅保留 `/healthz` 与 ACME 校验，其余 301 到 HTTPS；TLS 1.2/1.3；HSTS、`X-Content-Type-Options`、`Referrer-Policy`；隐藏文件 403。
+- **限流与连接保护**：登录接口按真实客户端 IP 限流 `10r/m`（burst=10，超限 429，与应用内 Redis 用户名+IP 原子锁定互补）；通用 API `30r/s`（burst=60）；单 IP 并发连接 50。
+- **性能与稳定性**：`least_conn` 负载均衡 + upstream keepalive 长连接（32 连接）；JSON/文本 gzip；`client_max_body_size 8m`（覆盖售后凭证 5MB/请求 6MB，避免被网关 413 误拦截）；代理连接 5s、读写 60s；`proxy_next_upstream error timeout` 仅对安全场景重试下一台，避免重复提交订单。
+- **真实客户端 IP**：Nginx 层限流直接使用 `$remote_addr`（LVS DR 模式下即客户端真实 IP），并向后端传递 `X-Real-IP`/`X-Forwarded-For`/`X-Forwarded-Proto`；应用 `remoteAddr` 限流不信任转发头，按真实 IP 的限流由 Nginx 承担。
+
+### 2. 多机接入：LVS（IPVS + Keepalived 2.3.x）四层高可用
+
+多机生产环境在 Nginx Real Server 前增加两台 LVS Director，使用 DR 直接路由模式（响应由 Nginx 直接回客户端，Director 只做四层分发），Keepalived VRRP 保证 VIP 主备漂移：
+
+1. **两台 Nginx Real Server**（监听 0.0.0.0:80/443）：分别执行 `sudo ./deploy/lvs/setup-lvs-realserver.sh <VIP> 32`，脚本会关闭 ARP 应答/宣告（`arp_ignore=1`、`arp_announce=2`）、把 VIP 绑定到 `lo` 并注册 systemd 开机自启、放行防火墙 80/443。Nginx 配置只需把 `upstream` 改为实际应用节点 IP/内网 DNS（裸机环境同时调整 `resolver`）。
+2. **两台 LVS Director**：复制 [lvs.env.example](deploy/lvs/lvs.env.example) 为 `/etc/lvs/lvs.env`，分别设置 `LVS_ROLE=master/backup`、各自 `LVS_LOCAL_IP` 与对端 `LVS_PEER_IP`、`LVS_VIP`、`LVS_AUTH_PASS`（最长 8 位且两端一致）、`NGINX_REAL_IPS`；执行 `sudo ./deploy/lvs/setup-lvs-director.sh /etc/lvs/lvs.env`。脚本安装 `keepalived`/`ipvsadm`，渲染 [keepalived.conf.template](deploy/lvs/keepalived.conf.template)（VRRP 单播 + `virtual_server` 80/443 DR 模式 + `wrr` + 每台 Nginx 的 TCP_CHECK 健康检查），开启 `ip_forward`/关闭 ICMP 重定向，`keepalived -t` 校验通过后启动。可用 `RENDER_ONLY=1 LVS_OUTPUT=/tmp/keepalived.conf` 仅生成配置审阅。
+3. **验证**：Director 上 `ipvsadm -Ln` 应看到 VIP 80/443 后端列表；主节点停止 keepalived 后 VIP 漂移到备节点、业务不中断；Nginx 节点可继续用 `/healthz` 做 L7 探活。
+4. **防火墙/安全组**：放行客户端到 VIP 的 TCP 80/443；Director 与 Real Server 内网互通；VRRP 使用单播（模板已配置 `unicast_src_ip`/`unicast_peer`）无需额外放行组播，如改用组播需放行协议 112。
 
 ## 测试
 

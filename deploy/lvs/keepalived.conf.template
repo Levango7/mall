@@ -1,0 +1,44 @@
+# Keepalived 2.3.x 配置模板：LVS（IPVS）四层负载均衡 + VRRP 高可用，DR 直接路由模式
+# 由 deploy/lvs/setup-lvs-director.sh 根据 lvs.env 渲染到 /etc/keepalived/keepalived.conf
+# 拓扑：客户端 -> VIP -> LVS Director（本机） -> Nginx Real Server（端口 80/443）
+# 说明：Spring Session 共享在 Redis，会话不绑定单台 Nginx，因此无需 LVS persistence_timeout 会话保持。
+
+global_defs {
+    router_id __LVS_ROUTER_ID__
+}
+
+vrrp_instance VI_ECOMMERCE {
+    state __LVS_STATE__
+    interface __LVS_INTERFACE__
+    virtual_router_id __LVS_VIRTUAL_ROUTER_ID__
+    priority __LVS_PRIORITY__
+    advert_int 1
+__LVS_UNICAST_BLOCK__
+    authentication {
+        auth_type PASS
+        auth_pass __LVS_AUTH_PASS__
+    }
+    virtual_ipaddress {
+        __LVS_VIP__/__LVS_VIP_CIDR__ dev __LVS_INTERFACE__
+    }
+}
+
+# 四层 HTTP 虚拟服务：DR 模式只改写二层 MAC，响应由 Nginx 直接回给客户端
+virtual_server __LVS_VIP__ 80 {
+    delay_loop 6
+    lb_algo wrr
+    lb_kind DR
+    protocol TCP
+
+__LVS_REAL_SERVERS_80__
+}
+
+# 四层 HTTPS 虚拟服务
+virtual_server __LVS_VIP__ 443 {
+    delay_loop 6
+    lb_algo wrr
+    lb_kind DR
+    protocol TCP
+
+__LVS_REAL_SERVERS_443__
+}

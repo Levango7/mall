@@ -70,6 +70,10 @@ services:
     build: .
     image: ecommerce-app:latest
     restart: unless-stopped
+    # 默认 2 副本实现应用层高可用：Session/缓存/限流共享 Redis，订单超时由 RabbitMQ + 分布式锁互斥扫描；
+    # 低内存开发机可用 APP_REPLICAS=1 覆盖。Nginx 通过 Docker DNS + upstream resolve 自动感知副本变化。
+    deploy:
+      replicas: ${APP_REPLICAS:-2}
     depends_on:
       db:
         condition: service_healthy
@@ -146,7 +150,7 @@ services:
       - ecommerce
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.30.9-alpine
     restart: unless-stopped
     depends_on:
       app:
