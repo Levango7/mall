@@ -101,7 +101,10 @@ class FrontendSmokeIntegrationTest {
     @Test
     void indexPageContainsSearchCategoryAndPaginationContract() throws Exception {
         String index = getUtf8("/index.html");
-        assertThat(index).contains("/product/page", "categorySelect", "productPager", "搜索商品");
+        assertThat(index).contains("/product/page", "categorySelect", "productPager", "搜索商品",
+                "sortSelect", "minPriceInput", "maxPriceInput", "价格区间（元）",
+                "默认排序", "最新上架", "价格从低到高", "价格从高到低",
+                "price_asc", "price_desc", "最低价不能高于最高价");
     }
 
     @Test

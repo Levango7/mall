@@ -118,7 +118,7 @@
 
 | 页面 | 入口 | 关键能力 |
 |---|---|---|
-| `index.html` | 导航“首页” | 关键词搜索、分类筛选、分页；保留 SKU 商品“选择规格”入口 |
+| `index.html` | 导航“首页” | 关键词搜索、分类筛选、价格区间筛选、排序（默认/最新/价格升降序）、分页；保留 SKU 商品“选择规格”入口 |
 | `admin-product.html` | 管理员导航“商品管理” | 商品搜索/分页、新建、编辑、删除/下架、SKU 配置弹窗 |
 | `address.html` | 登录用户导航“地址簿” | 地址新增、编辑、删除、设默认 |
 | `checkout.html` | 购物车去结算 | 地址簿下拉选择、内嵌新增地址；手填信息仍可覆盖 |
@@ -132,7 +132,7 @@
 | POST | `/api/category/add` | 管理员：新增分类；名称唯一 |
 | PUT | `/api/category/update/{id}` | 管理员：编辑分类名称、排序、启停 |
 | DELETE | `/api/category/delete/{id}` | 管理员：删除分类；有商品引用返回 409 `CATEGORY_IN_USE` |
-| GET | `/api/product/page?page=&size=&keyword=&categoryId=` | 公开：仅上架商品，`keyword` 匹配名称/描述 |
+| GET | `/api/product/page?page=&size=&keyword=&categoryId=&minPrice=&maxPrice=&sort=` | 公开：仅上架商品，`keyword` 匹配名称/描述，支持价格闭区间与排序（default/newest/price_asc/price_desc） |
 | GET | `/api/product/admin/page?...&status=` | 管理员：全状态商品分页 |
 | GET | `/api/product/{productId}/skus` | 公开：规格与 SKU 列表 |
 | POST | `/api/product/{productId}/skus/config` | 管理员：仅无 SKU 商品可配置，重复配置返回 409 `SKU_ALREADY_CONFIGURED` |

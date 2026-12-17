@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpSession;
 import javax.validation.Valid;
+import java.math.BigDecimal;
 import java.util.List;
 
 @RestController
@@ -33,13 +34,17 @@ public class ProductController {
         return ApiResponse.success(productService.findAll());
     }
 
-    /** C 端商品分页搜索，只返回上架商品 */
+    /** C 端商品分页搜索，只返回上架商品；支持价格区间与排序 */
     @GetMapping("/page")
     public ApiResponse<PageView<Product>> page(@RequestParam(defaultValue = "1") int page,
                                                @RequestParam(defaultValue = "12") int size,
                                                @RequestParam(required = false) String keyword,
-                                               @RequestParam(required = false) Integer categoryId) {
-        return ApiResponse.success(productService.findPage(keyword, categoryId, 1, page, size));
+                                               @RequestParam(required = false) Integer categoryId,
+                                               @RequestParam(required = false) BigDecimal minPrice,
+                                               @RequestParam(required = false) BigDecimal maxPrice,
+                                               @RequestParam(required = false) String sort) {
+        return ApiResponse.success(productService.findPage(keyword, categoryId, 1, page, size,
+                minPrice, maxPrice, sort));
     }
 
     /** 管理端商品分页搜索，可按状态筛选 */

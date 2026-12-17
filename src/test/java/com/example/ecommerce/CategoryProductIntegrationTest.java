@@ -170,6 +170,109 @@ class CategoryProductIntegrationTest {
     }
 
     @Test
+    void productPageSupportsPriceRangeAndSorting() throws Exception {
+        MockHttpSession adminSession = adminSession("product-sort-admin");
+        Long cheap = createProductViaApi(adminSession, "筛选排序测试 A", 1, 1, 50);
+        Long midLow = createProductViaApi(adminSession, "筛选排序测试 B", 1, 1, 150);
+        Long mid = createProductViaApi(adminSession, "筛选排序测试 C", 1, 1, 100);
+        Long expensive = createProductViaApi(adminSession, "筛选排序测试 D", 1, 1, 200);
+
+        // 默认按 ID 倒序：D、C、B、A
+        mockMvc.perform(get("/api/product/page").param("keyword", "筛选排序测试").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(4))
+                .andExpect(jsonPath("$.data.items[0].id").value(expensive.intValue()))
+                .andExpect(jsonPath("$.data.items[1].id").value(mid.intValue()))
+                .andExpect(jsonPath("$.data.items[2].id").value(midLow.intValue()))
+                .andExpect(jsonPath("$.data.items[3].id").value(cheap.intValue()));
+
+        // 价格升序：A、C、B、D
+        mockMvc.perform(get("/api/product/page").param("keyword", "筛选排序测试")
+                        .param("sort", "price_asc").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].id").value(cheap.intValue()))
+                .andExpect(jsonPath("$.data.items[1].id").value(mid.intValue()))
+                .andExpect(jsonPath("$.data.items[2].id").value(midLow.intValue()))
+                .andExpect(jsonPath("$.data.items[3].id").value(expensive.intValue()));
+
+        // 价格降序：D、B、C、A
+        mockMvc.perform(get("/api/product/page").param("keyword", "筛选排序测试")
+                        .param("sort", "price_desc").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].id").value(expensive.intValue()))
+                .andExpect(jsonPath("$.data.items[1].id").value(midLow.intValue()))
+                .andExpect(jsonPath("$.data.items[2].id").value(mid.intValue()))
+                .andExpect(jsonPath("$.data.items[3].id").value(cheap.intValue()));
+
+        // 最新上架：按创建时间倒序、ID 倒序兜底
+        mockMvc.perform(get("/api/product/page").param("keyword", "筛选排序测试")
+                        .param("sort", "newest").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(4))
+                .andExpect(jsonPath("$.data.items[0].id").value(expensive.intValue()))
+                .andExpect(jsonPath("$.data.items[3].id").value(cheap.intValue()));
+
+        // 排序与分页组合：价格升序第 2 页返回 B、D
+        mockMvc.perform(get("/api/product/page").param("keyword", "筛选排序测试")
+                        .param("sort", "price_asc").param("page", "2").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(4))
+                .andExpect(jsonPath("$.data.totalPages").value(2))
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].id").value(midLow.intValue()))
+                .andExpect(jsonPath("$.data.items[1].id").value(expensive.intValue()));
+
+        // 价格区间闭区间：60-160 返回 B(150)、C(100)
+        mockMvc.perform(get("/api/product/page").param("keyword", "筛选排序测试")
+                        .param("minPrice", "60").param("maxPrice", "160"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.items.length()").value(2));
+
+        // 仅最高价 100：A(50)、C(100)
+        mockMvc.perform(get("/api/product/page").param("keyword", "筛选排序测试")
+                        .param("maxPrice", "100").param("sort", "price_asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.items[0].id").value(cheap.intValue()))
+                .andExpect(jsonPath("$.data.items[1].id").value(mid.intValue()));
+
+        // 最低价与最高价相等：仅 A
+        mockMvc.perform(get("/api/product/page").param("keyword", "筛选排序测试")
+                        .param("minPrice", "50").param("maxPrice", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].id").value(cheap.intValue()));
+
+        // 仅最低价 150 并按价格降序：D(200)、B(150)
+        mockMvc.perform(get("/api/product/page").param("keyword", "筛选排序测试")
+                        .param("minPrice", "150").param("sort", "price_desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.items[0].id").value(expensive.intValue()))
+                .andExpect(jsonPath("$.data.items[1].id").value(midLow.intValue()));
+    }
+
+    @Test
+    void productPageRejectsInvalidPriceRangeAndSort() throws Exception {
+        mockMvc.perform(get("/api/product/page").param("minPrice", "-0.01"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        mockMvc.perform(get("/api/product/page").param("maxPrice", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        mockMvc.perform(get("/api/product/page").param("minPrice", "200").param("maxPrice", "100"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        mockMvc.perform(get("/api/product/page").param("sort", "sales_desc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        // 空排序按默认排序处理
+        mockMvc.perform(get("/api/product/page").param("sort", "  "))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void productCreateValidatesCategoryAndExposesCreatedId() throws Exception {
         MockHttpSession adminSession = adminSession("product-validation-admin");
         Map<String, Object> payload = new HashMap<>();
@@ -195,10 +298,15 @@ class CategoryProductIntegrationTest {
 
     private Long createProductViaApi(MockHttpSession session, String name, int categoryId, int status)
             throws Exception {
+        return createProductViaApi(session, name, categoryId, status, 100);
+    }
+
+    private Long createProductViaApi(MockHttpSession session, String name, int categoryId, int status, int price)
+            throws Exception {
         Map<String, Object> payload = new HashMap<>();
         payload.put("name", name);
         payload.put("description", "分页与搜索测试商品");
-        payload.put("price", 100);
+        payload.put("price", price);
         payload.put("stock", 10);
         payload.put("categoryId", categoryId);
         payload.put("status", status);

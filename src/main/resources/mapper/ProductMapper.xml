@@ -26,6 +26,12 @@
             <if test="keyword != null and keyword != ''">
                 AND (name ILIKE '%' || #{keyword} || '%' OR description ILIKE '%' || #{keyword} || '%')
             </if>
+            <if test="minPrice != null">
+                AND price &gt;= #{minPrice}
+            </if>
+            <if test="maxPrice != null">
+                AND price &lt;= #{maxPrice}
+            </if>
         </where>
     </sql>
 
@@ -45,7 +51,12 @@
     <select id="findPage" resultMap="productMap">
         SELECT * FROM product
         <include refid="pageWhere"/>
-        ORDER BY id DESC
+        <choose>
+            <when test="sort == 'newest'">ORDER BY create_time DESC, id DESC</when>
+            <when test="sort == 'price_asc'">ORDER BY price ASC, id DESC</when>
+            <when test="sort == 'price_desc'">ORDER BY price DESC, id DESC</when>
+            <otherwise>ORDER BY id DESC</otherwise>
+        </choose>
         LIMIT #{limit} OFFSET #{offset}
     </select>
 

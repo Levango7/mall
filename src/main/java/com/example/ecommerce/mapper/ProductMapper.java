@@ -18,12 +18,17 @@ public interface ProductMapper {
     List<Product> findPage(@Param("keyword") String keyword,
                            @Param("categoryId") Integer categoryId,
                            @Param("status") Integer status,
+                           @Param("minPrice") BigDecimal minPrice,
+                           @Param("maxPrice") BigDecimal maxPrice,
+                           @Param("sort") String sort,
                            @Param("offset") int offset,
                            @Param("limit") int limit);
 
     long countPage(@Param("keyword") String keyword,
                    @Param("categoryId") Integer categoryId,
-                   @Param("status") Integer status);
+                   @Param("status") Integer status,
+                   @Param("minPrice") BigDecimal minPrice,
+                   @Param("maxPrice") BigDecimal maxPrice);
 
     void insert(Product product);
     void update(Product product);

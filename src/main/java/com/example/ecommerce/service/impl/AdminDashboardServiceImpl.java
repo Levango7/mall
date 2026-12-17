@@ -55,8 +55,8 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         AdminDashboardView view = new AdminDashboardView();
         view.setUserTotal(userMapper.countAll());
 
-        long productTotal = productMapper.countPage(null, null, null);
-        long productOnSale = productMapper.countPage(null, null, 1);
+        long productTotal = productMapper.countPage(null, null, null, null, null);
+        long productOnSale = productMapper.countPage(null, null, 1, null, null);
         view.setProductTotal(productTotal);
         view.setProductOnSale(productOnSale);
         view.setProductOffSale(productTotal - productOnSale);

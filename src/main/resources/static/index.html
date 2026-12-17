@@ -23,21 +23,40 @@
         </div>
 
         <form class="row g-2 align-items-end mb-3" id="filterForm">
-            <div class="col-sm-6 col-lg-4">
+            <div class="col-12 col-md-6 col-lg-4">
                 <label class="form-label" for="keywordInput">搜索商品</label>
                 <input type="search" class="form-control" id="keywordInput" maxlength="100"
                        placeholder="输入商品名称或描述">
             </div>
-            <div class="col-sm-4 col-lg-3">
+            <div class="col-6 col-md-3 col-lg-2">
                 <label class="form-label" for="categorySelect">商品分类</label>
                 <select class="form-select" id="categorySelect">
                     <option value="">全部分类</option>
                 </select>
             </div>
-            <div class="col-sm-2 col-lg-2 d-grid">
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="sortSelect">排序方式</label>
+                <select class="form-select" id="sortSelect">
+                    <option value="default">默认排序</option>
+                    <option value="newest">最新上架</option>
+                    <option value="price_asc">价格从低到高</option>
+                    <option value="price_desc">价格从高到低</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-6 col-lg-4">
+                <label class="form-label" for="minPriceInput">价格区间（元）</label>
+                <div class="d-flex align-items-center gap-2">
+                    <input type="number" class="form-control" id="minPriceInput" min="0" step="0.01"
+                           inputmode="decimal" placeholder="最低价" aria-label="最低价">
+                    <span class="text-muted">-</span>
+                    <input type="number" class="form-control" id="maxPriceInput" min="0" step="0.01"
+                           inputmode="decimal" placeholder="最高价" aria-label="最高价">
+                </div>
+            </div>
+            <div class="col-6 col-md-3 col-lg-2 d-grid">
                 <button type="submit" class="btn btn-primary" id="searchBtn">搜索</button>
             </div>
-            <div class="col-sm-2 col-lg-2 d-grid">
+            <div class="col-6 col-md-3 col-lg-2 d-grid">
                 <button type="button" class="btn btn-outline-secondary" id="resetBtn">重置</button>
             </div>
         </form>
@@ -63,10 +82,20 @@
             const filterForm = document.getElementById('filterForm');
             const keywordInput = document.getElementById('keywordInput');
             const categorySelect = document.getElementById('categorySelect');
+            const sortSelect = document.getElementById('sortSelect');
+            const minPriceInput = document.getElementById('minPriceInput');
+            const maxPriceInput = document.getElementById('maxPriceInput');
             const resetBtn = document.getElementById('resetBtn');
             const searchBtn = document.getElementById('searchBtn');
 
-            const state = { page: 1, keyword: '', categoryId: '' };
+            const state = {
+                page: 1,
+                keyword: '',
+                categoryId: '',
+                minPrice: '',
+                maxPrice: '',
+                sort: 'default'
+            };
             let loading = false;
 
             Shop.initNav('index').catch(function (error) {
@@ -235,6 +264,15 @@
                     if (state.categoryId) {
                         params.categoryId = state.categoryId;
                     }
+                    if (state.minPrice !== '') {
+                        params.minPrice = state.minPrice;
+                    }
+                    if (state.maxPrice !== '') {
+                        params.maxPrice = state.maxPrice;
+                    }
+                    if (state.sort && state.sort !== 'default') {
+                        params.sort = state.sort;
+                    }
                     const data = await Shop.api('/product/page', { params: params });
                     if (!data || !Array.isArray(data.items)) {
                         throw new Error('商品列表响应格式不正确');
@@ -243,8 +281,8 @@
                     summary.textContent = '共 ' + (Number(data.total) || 0) + ' 件商品'
                         + (data.totalPages > 1 ? '，第 ' + data.page + ' / ' + data.totalPages + ' 页' : '');
                     if (data.items.length === 0) {
-                        renderEmpty(state.keyword || state.categoryId
-                            ? '没有符合条件的商品，试试其他关键词或分类'
+                        renderEmpty(hasActiveFilters()
+                            ? '没有符合条件的商品，试试调整关键词、分类或价格区间'
                             : '暂无在售商品');
                         return;
                     }
@@ -286,20 +324,65 @@
                 }
             }
 
-            filterForm.addEventListener('submit', function (event) {
-                event.preventDefault();
+            function hasActiveFilters() {
+                return state.keyword || state.categoryId || state.minPrice !== '' || state.maxPrice !== '';
+            }
+
+            /** 读取并校验表单筛选条件；校验失败时提示并返回 false */
+            function readFilters() {
+                const minPrice = minPriceInput.value.trim();
+                const maxPrice = maxPriceInput.value.trim();
+                if (minPrice !== '' && Number(minPrice) < 0) {
+                    Shop.showMessage('最低价不能为负数', 'danger', '#pageMessage');
+                    return false;
+                }
+                if (maxPrice !== '' && Number(maxPrice) < 0) {
+                    Shop.showMessage('最高价不能为负数', 'danger', '#pageMessage');
+                    return false;
+                }
+                if (minPrice !== '' && maxPrice !== '' && Number(minPrice) > Number(maxPrice)) {
+                    Shop.showMessage('最低价不能高于最高价', 'danger', '#pageMessage');
+                    return false;
+                }
+                Shop.clearMessages('#pageMessage');
                 state.keyword = keywordInput.value.trim();
                 state.categoryId = categorySelect.value;
+                state.minPrice = minPrice;
+                state.maxPrice = maxPrice;
+                state.sort = sortSelect.value;
                 state.page = 1;
-                loadProducts();
+                return true;
+            }
+
+            filterForm.addEventListener('submit', function (event) {
+                event.preventDefault();
+                if (readFilters()) {
+                    loadProducts();
+                }
+            });
+
+            sortSelect.addEventListener('change', function () {
+                const previousSort = state.sort;
+                if (readFilters()) {
+                    loadProducts();
+                } else {
+                    sortSelect.value = previousSort;
+                }
             });
 
             resetBtn.addEventListener('click', function () {
                 keywordInput.value = '';
                 categorySelect.value = '';
+                sortSelect.value = 'default';
+                minPriceInput.value = '';
+                maxPriceInput.value = '';
                 state.keyword = '';
                 state.categoryId = '';
+                state.minPrice = '';
+                state.maxPrice = '';
+                state.sort = 'default';
                 state.page = 1;
+                Shop.clearMessages('#pageMessage');
                 loadProducts();
             });
 

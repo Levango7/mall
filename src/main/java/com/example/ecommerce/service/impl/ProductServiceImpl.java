@@ -41,6 +41,13 @@ public class ProductServiceImpl implements ProductService {
     @Override
     public PageView<Product> findPage(String keyword, Integer categoryId, Integer status,
                                       int page, int size) {
+        return findPage(keyword, categoryId, status, page, size, null, null, null);
+    }
+
+    @Override
+    public PageView<Product> findPage(String keyword, Integer categoryId, Integer status,
+                                      int page, int size, BigDecimal minPrice, BigDecimal maxPrice,
+                                      String sort) {
         if (page < 1) {
             throw BusinessException.badRequest("页码必须大于 0");
         }
@@ -50,14 +57,36 @@ public class ProductServiceImpl implements ProductService {
         if (status != null && status != 0 && status != 1) {
             throw BusinessException.badRequest("商品状态不正确");
         }
+        if (minPrice != null && minPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw BusinessException.badRequest("最低价不能为负数");
+        }
+        if (maxPrice != null && maxPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw BusinessException.badRequest("最高价不能为负数");
+        }
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
+            throw BusinessException.badRequest("最低价不能高于最高价");
+        }
         String normalizedKeyword = keyword == null ? null : keyword.trim();
         if (normalizedKeyword != null && normalizedKeyword.isEmpty()) {
             normalizedKeyword = null;
         }
-        long total = productMapper.countPage(normalizedKeyword, categoryId, status);
+        String normalizedSort = normalizeSort(sort);
+        long total = productMapper.countPage(normalizedKeyword, categoryId, status, minPrice, maxPrice);
         List<Product> items = productMapper.findPage(normalizedKeyword, categoryId, status,
-                (page - 1) * size, size);
+                minPrice, maxPrice, normalizedSort, (page - 1) * size, size);
         return new PageView<>(items, page, size, total);
+    }
+
+    private String normalizeSort(String sort) {
+        if (sort == null || sort.trim().isEmpty()) {
+            return "default";
+        }
+        String value = sort.trim().toLowerCase();
+        if ("default".equals(value) || "newest".equals(value)
+                || "price_asc".equals(value) || "price_desc".equals(value)) {
+            return value;
+        }
+        throw BusinessException.badRequest("排序方式不正确");
     }
 
     @Override
