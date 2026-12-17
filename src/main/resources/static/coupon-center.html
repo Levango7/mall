@@ -22,8 +22,43 @@
             <a class="btn btn-outline-secondary btn-sm" href="cart.html">去购物车</a>
         </div>
         <div id="pageMessage"></div>
-        <div id="couponList">
-            <div class="loading-state">正在加载优惠券...</div>
+
+        <ul class="nav nav-tabs mb-3" id="couponTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active" id="availableTab" data-bs-toggle="tab"
+                        data-bs-target="#availablePane" type="button" role="tab"
+                        aria-controls="availablePane" aria-selected="true">可领取优惠券</button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link" id="mineTab" data-bs-toggle="tab"
+                        data-bs-target="#minePane" type="button" role="tab"
+                        aria-controls="minePane" aria-selected="false">我的优惠券</button>
+            </li>
+        </ul>
+
+        <div class="tab-content">
+            <div class="tab-pane fade show active" id="availablePane" role="tabpanel"
+                 aria-labelledby="availableTab">
+                <div id="couponList">
+                    <div class="loading-state">正在加载优惠券...</div>
+                </div>
+            </div>
+            <div class="tab-pane fade" id="minePane" role="tabpanel" aria-labelledby="mineTab">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                    <label for="mineStatusFilter" class="form-label small mb-0">券状态</label>
+                    <select class="form-select form-select-sm w-auto" id="mineStatusFilter">
+                        <option value="">全部</option>
+                        <option value="0">未使用</option>
+                        <option value="1">已锁定</option>
+                        <option value="2">已使用</option>
+                        <option value="3">已过期</option>
+                    </select>
+                    <span class="text-muted small">已锁定的券正在订单中，取消订单或整单退款后会按规则退回。</span>
+                </div>
+                <div id="mineList">
+                    <div class="loading-state">正在加载我的优惠券...</div>
+                </div>
+            </div>
         </div>
     </main>
 
@@ -34,11 +69,21 @@
             'use strict';
 
             const couponList = document.getElementById('couponList');
+            const mineList = document.getElementById('mineList');
+            const mineStatusFilter = document.getElementById('mineStatusFilter');
+            const mineTab = document.getElementById('mineTab');
+            const MINE_STATUS_TEXT = {
+                0: '未使用',
+                1: '已锁定',
+                2: '已使用',
+                3: '已过期'
+            };
             let claimingId = null;
+            let mineRequestSequence = 0;
 
-            function renderEmpty(message) {
-                Shop.clear(couponList);
-                couponList.appendChild(Shop.el('div', 'empty-state', message || '暂无可领取的优惠券'));
+            function renderEmpty(target, message) {
+                Shop.clear(target);
+                target.appendChild(Shop.el('div', 'empty-state', message));
             }
 
             function scopeText(coupon) {
@@ -61,6 +106,16 @@
                 return Shop.money(amount);
             }
 
+            function mineValueText(coupon) {
+                if (Number(coupon.couponType) === 2) {
+                    const rate = Number(coupon.discountRate);
+                    return (Number.isFinite(rate) ? (rate * 10).toFixed(1).replace(/\.0$/, '') : '?') + ' 折';
+                }
+                const amount = coupon.faceAmount !== null && coupon.faceAmount !== undefined
+                    ? Number(coupon.faceAmount) : 0;
+                return Shop.money(amount);
+            }
+
             function conditionText(coupon) {
                 if (Number(coupon.couponType) === 2) {
                     const base = Number(coupon.thresholdAmount || 0) > 0
@@ -78,6 +133,10 @@
                     return '领取后 ' + coupon.validDays + ' 天内有效';
                 }
                 return '有效期至 ' + Shop.formatDate(coupon.validEndTime);
+            }
+
+            function couponStatusText(status) {
+                return MINE_STATUS_TEXT[status] || '未知状态';
             }
 
             function createCouponCard(coupon) {
@@ -111,6 +170,50 @@
                 return card;
             }
 
+            /** 我的优惠券卡片：按状态展示去使用、关联订单或失效说明 */
+            function createMineCard(coupon) {
+                const status = Number(coupon.status);
+                const card = Shop.el('article', 'coupon-card mine-card'
+                    + (Number(coupon.couponType) === 2 ? ' type-2' : '')
+                    + (status === 0 ? '' : ' is-inactive'));
+                const header = Shop.el('div', 'coupon-card-header');
+                header.appendChild(Shop.el('div', 'coupon-name', coupon.name || '优惠券'));
+                header.appendChild(Shop.el('div', 'coupon-value', mineValueText(coupon)));
+                card.appendChild(header);
+
+                const body = Shop.el('div', 'coupon-card-body');
+                body.appendChild(Shop.el('p', 'coupon-meta mb-1', conditionText(coupon) + ' · ' + scopeText(coupon)));
+                body.appendChild(Shop.el('p', 'coupon-meta mb-1',
+                    '有效期：' + Shop.formatDate(coupon.validStartTime)
+                    + ' 至 ' + Shop.formatDate(coupon.validEndTime)));
+                body.appendChild(Shop.el('p', 'coupon-meta mb-1', '券号：' + (coupon.couponNo || '-')));
+
+                const statusRow = Shop.el('div', 'd-flex flex-wrap align-items-center gap-2 mb-2');
+                statusRow.appendChild(Shop.el('span', 'coupon-status', couponStatusText(status)));
+                if (status === 2 && coupon.orderId) {
+                    const orderLink = Shop.el('a', 'small', '查看订单 #' + coupon.orderId);
+                    orderLink.href = 'order.html?orderId=' + encodeURIComponent(coupon.orderId);
+                    statusRow.appendChild(orderLink);
+                    if (coupon.usedDiscountAmount !== null && coupon.usedDiscountAmount !== undefined) {
+                        statusRow.appendChild(Shop.el('span', 'coupon-meta',
+                            '已抵扣 ' + Shop.money(coupon.usedDiscountAmount)));
+                    }
+                } else if (status === 1) {
+                    statusRow.appendChild(Shop.el('span', 'coupon-meta', '订单支付或取消后自动更新'));
+                }
+                body.appendChild(statusRow);
+                if (coupon.description) {
+                    body.appendChild(Shop.el('p', 'coupon-meta mb-2', coupon.description));
+                }
+                if (status === 0) {
+                    const useLink = Shop.el('a', 'btn btn-danger w-100', '去使用');
+                    useLink.href = 'index.html';
+                    body.appendChild(useLink);
+                }
+                card.appendChild(body);
+                return card;
+            }
+
             async function claim(coupon, button) {
                 if (claimingId !== null) {
                     return;
@@ -123,7 +226,7 @@
                         method: 'POST',
                         params: { templateId: coupon.id }
                     });
-                    Shop.showMessage('领取成功，可在结算页使用', 'success', '#pageMessage');
+                    Shop.showMessage('领取成功，可在“我的优惠券”查看并在结算页使用', 'success', '#pageMessage');
                     await loadCoupons();
                 } catch (error) {
                     if (error.status !== 401) {
@@ -148,7 +251,7 @@
                     }
                     Shop.clear(couponList);
                     if (data.length === 0) {
-                        renderEmpty('暂无可领取的优惠券，请稍后再来');
+                        renderEmpty(couponList, '暂无可领取的优惠券，请稍后再来');
                         return;
                     }
                     const grid = Shop.el('div', 'coupon-grid');
@@ -160,9 +263,51 @@
                     if (error.status !== 401) {
                         Shop.reportError(error, '#pageMessage');
                     }
-                    renderEmpty('优惠券加载失败，请稍后重试');
+                    renderEmpty(couponList, '优惠券加载失败，请稍后重试');
                 }
             }
+
+            async function loadMine() {
+                const sequence = ++mineRequestSequence;
+                const statusValue = mineStatusFilter.value;
+                const params = statusValue === '' ? undefined : { status: Number(statusValue) };
+                try {
+                    const data = await Shop.api('/coupon/list', { params: params });
+                    if (sequence !== mineRequestSequence) {
+                        return;
+                    }
+                    if (!Array.isArray(data)) {
+                        throw new Error('我的优惠券响应格式不正确');
+                    }
+                    Shop.clear(mineList);
+                    if (data.length === 0) {
+                        renderEmpty(mineList, statusValue === ''
+                            ? '还没有领取过优惠券，可在“可领取优惠券”中领取'
+                            : '没有' + couponStatusText(Number(statusValue)) + '的优惠券');
+                        return;
+                    }
+                    const grid = Shop.el('div', 'coupon-grid');
+                    data.forEach(function (coupon) {
+                        grid.appendChild(createMineCard(coupon));
+                    });
+                    mineList.appendChild(grid);
+                } catch (error) {
+                    if (sequence !== mineRequestSequence) {
+                        return;
+                    }
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                    renderEmpty(mineList, '我的优惠券加载失败，请稍后重试');
+                }
+            }
+
+            mineTab.addEventListener('shown.bs.tab', function () {
+                loadMine();
+            });
+            mineStatusFilter.addEventListener('change', function () {
+                loadMine();
+            });
 
             Shop.requireUser('coupon-center').then(loadCoupons).catch(function (error) {
                 if (error.status !== 401 && !error.redirected) {

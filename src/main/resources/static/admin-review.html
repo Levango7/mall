@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>评价管理 - 青屿商城</title>
+    <link rel="icon" type="image/svg+xml" href="brand/hean-favicon.svg">
+    <link rel="apple-touch-icon" href="brand/hean-icon-192.png">
+    <link rel="stylesheet" href="vendor/bootstrap.min.css">
+    <link rel="stylesheet" href="common.css">
+    <script src="vendor/bootstrap.bundle.min.js"></script>
+    <style>
+        .review-table { font-size: 0.875rem; }
+        .review-content { max-width: 380px; overflow-wrap: anywhere; white-space: pre-wrap; }
+        .review-product { min-width: 140px; }
+        .review-buyer { overflow-wrap: anywhere; }
+
+        /* 小屏卡片布局下评价内容左对齐，避免长文本挤压 */
+        @media (max-width: 767.98px) {
+            .review-content { max-width: none; text-align: left; }
+        }
+    </style>
+</head>
+<body>
+    <div id="siteNav"></div>
+
+    <main class="container py-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div>
+                <h1 class="h3 mb-1">评价管理</h1>
+                <p class="text-muted mb-0">查看商品评价并按需隐藏或恢复展示；隐藏后不计入商品评分与公开列表。</p>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="refreshButton">刷新</button>
+                <a class="btn btn-outline-secondary btn-sm" href="admin-product.html">返回商品管理</a>
+            </div>
+        </div>
+        <div id="pageMessage"></div>
+
+        <section class="card mb-3">
+            <div class="card-body">
+                <form id="filterForm" class="row g-2 align-items-end">
+                    <div class="col-6 col-lg-2">
+                        <label class="form-label small mb-1" for="statusFilter">展示状态</label>
+                        <select class="form-select form-select-sm" id="statusFilter">
+                            <option value="">全部状态</option>
+                            <option value="1">展示中</option>
+                            <option value="0">已隐藏</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-lg-6">
+                        <label class="form-label small mb-1" for="keywordFilter">关键字</label>
+                        <input type="search" class="form-control form-control-sm" id="keywordFilter"
+                               maxlength="64" placeholder="评价内容 / 用户名 / 商品名称 / 订单号">
+                    </div>
+                    <div class="col-12 col-lg-4 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary btn-sm" id="queryButton">查询</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="resetButton">重置</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <section class="card mb-3">
+            <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <span class="fw-semibold">评价列表</span>
+                <span class="text-muted small" id="listHint"></span>
+            </div>
+            <div class="card-body p-0" id="reviewList">
+                <div class="loading-state">正在加载商品评价...</div>
+            </div>
+        </section>
+
+        <nav class="d-flex justify-content-between align-items-center mb-3" id="reviewPager" hidden>
+            <span class="text-muted small" id="pagerHint"></span>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="prevPageButton">上一页</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="nextPageButton">下一页</button>
+            </div>
+        </nav>
+    </main>
+
+    <script src="vendor/axios.min.js"></script>
+    <script src="common.js"></script>
+    <script>
+        (function () {
+            'use strict';
+
+            const PAGE_SIZE = 10;
+
+            const filterForm = document.getElementById('filterForm');
+            const statusFilter = document.getElementById('statusFilter');
+            const keywordFilter = document.getElementById('keywordFilter');
+            const reviewList = document.getElementById('reviewList');
+            const listHint = document.getElementById('listHint');
+            const reviewPager = document.getElementById('reviewPager');
+            const pagerHint = document.getElementById('pagerHint');
+            const prevPageButton = document.getElementById('prevPageButton');
+            const nextPageButton = document.getElementById('nextPageButton');
+            const refreshButton = document.getElementById('refreshButton');
+            const resetButton = document.getElementById('resetButton');
+            const queryButton = document.getElementById('queryButton');
+
+            let currentUser = null;
+            let currentPage = 1;
+            let totalPages = 0;
+            let submitting = false;
+            let requestSequence = 0;
+
+            function ratingStars(rating) {
+                const value = Math.max(0, Math.min(5, Number(rating) || 0));
+                return '★'.repeat(value) + '☆'.repeat(5 - value);
+            }
+
+            async function loadReviews() {
+                const sequence = ++requestSequence;
+                Shop.clear(reviewList);
+                reviewList.appendChild(Shop.el('div', 'loading-state', '正在加载商品评价...'));
+                listHint.textContent = '';
+                reviewPager.hidden = true;
+                try {
+                    const params = { page: currentPage, size: PAGE_SIZE };
+                    if (statusFilter.value !== '') {
+                        params.status = Number(statusFilter.value);
+                    }
+                    const keyword = keywordFilter.value.trim();
+                    if (keyword) {
+                        params.keyword = keyword;
+                    }
+                    const data = await Shop.api('/admin/review/page', { params: params });
+                    if (sequence !== requestSequence) {
+                        return;
+                    }
+                    if (!data || !Array.isArray(data.items)) {
+                        throw new Error('评价列表响应格式不正确');
+                    }
+                    totalPages = Number(data.totalPages) || 0;
+                    currentPage = Number(data.page) || 1;
+                    // 隐藏评价后当前页可能超出总页数，回退到最后一页重新加载
+                    if (data.items.length === 0 && currentPage > 1 && currentPage > totalPages) {
+                        currentPage = Math.max(1, totalPages);
+                        loadReviews();
+                        return;
+                    }
+                    renderList(data);
+                    renderPager(data);
+                } catch (error) {
+                    if (sequence !== requestSequence) {
+                        return;
+                    }
+                    if (error.status === 401) {
+                        return;
+                    }
+                    Shop.reportError(error, '#pageMessage');
+                    Shop.clear(reviewList);
+                    reviewList.appendChild(Shop.el('div', 'empty-state', '商品评价加载失败'));
+                }
+            }
+
+            function renderList(data) {
+                Shop.clear(reviewList);
+                if (data.items.length === 0) {
+                    reviewList.appendChild(Shop.el('div', 'empty-state', '没有符合条件的评价'));
+                    listHint.textContent = '共 0 条';
+                    return;
+                }
+                const wrapper = Shop.el('div', 'table-responsive');
+                const table = Shop.el('table', 'table table-hover align-middle mb-0 review-table');
+                const thead = document.createElement('thead');
+                const headRow = document.createElement('tr');
+                ['商品 / 订单', '买家', '评分', '评价内容', '状态', '发布时间', ''].forEach(function (label) {
+                    headRow.appendChild(Shop.el('th', label === '' ? 'text-end' : null, label));
+                });
+                thead.appendChild(headRow);
+                table.appendChild(thead);
+                const tbody = document.createElement('tbody');
+                data.items.forEach(function (review) {
+                    tbody.appendChild(createReviewRow(review));
+                });
+                table.appendChild(tbody);
+                wrapper.appendChild(table);
+                reviewList.appendChild(wrapper);
+                listHint.textContent = '共 ' + data.total + ' 条';
+            }
+
+            function createReviewRow(review) {
+                const row = document.createElement('tr');
+
+                const productCell = document.createElement('td');
+                productCell.className = 'review-product';
+                productCell.appendChild(Shop.el('div', 'fw-semibold',
+                    review.productName || ('商品 #' + review.productId)));
+                if (review.skuName) {
+                    productCell.appendChild(Shop.el('div', 'text-muted small', review.skuName));
+                }
+                if (review.orderNo) {
+                    productCell.appendChild(Shop.el('div', 'text-muted small', '订单 ' + review.orderNo));
+                }
+                row.appendChild(productCell);
+
+                const buyerCell = document.createElement('td');
+                buyerCell.className = 'review-buyer';
+                buyerCell.appendChild(Shop.el('div', null, review.username || '—'));
+                if (review.anonymous) {
+                    buyerCell.appendChild(Shop.el('span', 'badge text-bg-light border', '匿名展示'));
+                }
+                row.appendChild(buyerCell);
+
+                const ratingCell = document.createElement('td');
+                ratingCell.className = 'text-nowrap';
+                ratingCell.appendChild(Shop.el('span', 'text-warning', ratingStars(review.rating)));
+                ratingCell.appendChild(Shop.el('div', 'text-muted small', Number(review.rating) + ' 星'));
+                row.appendChild(ratingCell);
+
+                const contentCell = document.createElement('td');
+                contentCell.appendChild(Shop.el('div', 'review-content', review.content || ''));
+                row.appendChild(contentCell);
+
+                const visible = Number(review.status) === 1;
+                const statusCell = document.createElement('td');
+                statusCell.appendChild(Shop.el('span',
+                    visible ? 'badge text-bg-success' : 'badge text-bg-secondary',
+                    visible ? '展示中' : '已隐藏'));
+                row.appendChild(statusCell);
+
+                const timeCell = document.createElement('td');
+                timeCell.className = 'text-nowrap';
+                timeCell.appendChild(Shop.el('div', 'small', Shop.formatDate(review.createTime)));
+                row.appendChild(timeCell);
+
+                const actionCell = document.createElement('td');
+                actionCell.className = 'text-end';
+                const button = Shop.el('button', 'btn btn-sm '
+                    + (visible ? 'btn-outline-danger' : 'btn-outline-success'),
+                    visible ? '隐藏' : '恢复展示');
+                button.type = 'button';
+                button.addEventListener('click', function () {
+                    updateStatus(review, visible ? 0 : 1, button);
+                });
+                actionCell.appendChild(button);
+                row.appendChild(actionCell);
+                return row;
+            }
+
+            function renderPager(data) {
+                const total = Number(data.total) || 0;
+                if (total <= 0) {
+                    reviewPager.hidden = true;
+                    return;
+                }
+                reviewPager.hidden = false;
+                const page = Number(data.page) || 1;
+                const pages = Math.max(1, Number(data.totalPages) || 0);
+                pagerHint.textContent = '第 ' + page + ' / ' + pages + ' 页';
+                prevPageButton.disabled = page <= 1;
+                nextPageButton.disabled = page >= pages;
+            }
+
+            async function updateStatus(review, status, button) {
+                if (submitting) {
+                    return;
+                }
+                submitting = true;
+                Shop.clearMessages('#pageMessage');
+                Shop.setBusy(button, true, status === 0 ? '隐藏中...' : '恢复中...');
+                try {
+                    await Shop.api('/admin/review/' + encodeURIComponent(review.id) + '/status', {
+                        method: 'PUT',
+                        params: { status: status }
+                    });
+                    Shop.showMessage(status === 0
+                        ? '评价已隐藏，不再计入商品评分与公开列表'
+                        : '评价已恢复展示', 'success', '#pageMessage');
+                    await loadReviews();
+                } catch (error) {
+                    if (error.status !== 401) {
+                        Shop.reportError(error, '#pageMessage');
+                    }
+                } finally {
+                    submitting = false;
+                    if (button.isConnected) {
+                        Shop.setBusy(button, false);
+                    }
+                }
+            }
+
+            filterForm.addEventListener('submit', function (event) {
+                event.preventDefault();
+                currentPage = 1;
+                loadReviews();
+            });
+            statusFilter.addEventListener('change', function () {
+                currentPage = 1;
+                loadReviews();
+            });
+            resetButton.addEventListener('click', function () {
+                filterForm.reset();
+                currentPage = 1;
+                loadReviews();
+            });
+            refreshButton.addEventListener('click', function () {
+                loadReviews();
+            });
+            prevPageButton.addEventListener('click', function () {
+                if (currentPage > 1) {
+                    currentPage -= 1;
+                    loadReviews();
+                }
+            });
+            nextPageButton.addEventListener('click', function () {
+                if (currentPage < totalPages) {
+                    currentPage += 1;
+                    loadReviews();
+                }
+            });
+
+            Shop.requireUser('admin-review').then(function (user) {
+                currentUser = user;
+                if (!user || Number(user.role) !== 1) {
+                    Shop.showMessage('只有管理员可以访问评价管理', 'danger', '#pageMessage');
+                    Shop.clear(reviewList);
+                    reviewList.appendChild(Shop.el('div', 'empty-state', '无权限查看商品评价'));
+                    listHint.textContent = '';
+                    [queryButton, resetButton, refreshButton, statusFilter, keywordFilter].forEach(function (element) {
+                        element.disabled = true;
+                    });
+                    return;
+                }
+                loadReviews();
+            }).catch(function (error) {
+                if (error.status !== 401 && !error.redirected) {
+                    Shop.reportError(error, '#pageMessage');
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

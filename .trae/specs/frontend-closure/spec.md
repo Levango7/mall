@@ -27,8 +27,9 @@
 | `cart.html` | 导航 | 勾选、改数量、删除、去结算 |
 | `checkout.html?cartIds=` | 购物车去结算 | 收货信息、可用券选择、试算金额、提交订单 |
 | `order.html` | 导航 | 分页列表、状态筛选、倒计时、详情、支付、取消、改地址、再次购买、删除、退款、管理员发货 |
-| `coupon-center.html` | 导航“领券中心” | 可领取券列表、领取状态、立即领取 |
+| `coupon-center.html` | 导航“领券中心” | 可领取券列表与领取状态；我的优惠券页签按状态筛选并展示关联订单 |
 | `admin-coupon.html` | 管理员导航“优惠券管理” | 模板列表、创建全场/指定商品/指定类目券、发放/停用 |
+| `admin-review.html` | 管理员导航“评价管理” | 评价分页筛选、隐藏/恢复展示，隐藏后不计入公开列表与平均分 |
 
 通用约束：
 
@@ -55,6 +56,8 @@
 | GET | `/api/admin/coupon/templates?status=` | 管理员模板列表 |
 | POST | `/api/admin/coupon/templates` | 管理员创建；`scopeType=1/2/3`，范围券通过 `targetIds` 提交商品/类目 ID |
 | PUT | `/api/admin/coupon/templates/{id}/status?status=` | 0 草稿、1 发放中、2 停用 |
+| GET | `/api/admin/review/page?page=&size=&productId=&status=&keyword=` | 管理员：商品评价分页筛选 |
+| PUT | `/api/admin/review/{id}/status?status=` | 管理员：0 隐藏、1 恢复展示；隐藏评价不计入公开列表与平均分 |
 
 ## 4. 状态机契约
 

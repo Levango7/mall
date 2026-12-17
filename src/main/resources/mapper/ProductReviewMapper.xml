@@ -27,6 +27,23 @@
         <result column="create_time" property="createTime"/>
     </resultMap>
 
+    <resultMap id="adminReviewViewMap" type="com.example.ecommerce.dto.AdminReviewView">
+        <id column="id" property="id"/>
+        <result column="product_id" property="productId"/>
+        <result column="product_name" property="productName"/>
+        <result column="order_id" property="orderId"/>
+        <result column="order_no" property="orderNo"/>
+        <result column="order_item_id" property="orderItemId"/>
+        <result column="sku_name" property="skuName"/>
+        <result column="username" property="username"/>
+        <result column="anonymous" property="anonymous"/>
+        <result column="rating" property="rating"/>
+        <result column="content" property="content"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+    </resultMap>
+
     <sql id="reviewColumns">
         id, user_id, order_id, order_item_id, product_id, rating, content,
         anonymous, status, create_time, update_time
@@ -82,4 +99,59 @@
         FROM product_review
         WHERE product_id = #{productId} AND status = 1
     </select>
+
+    <sql id="adminReviewSelect">
+        SELECT r.id, r.product_id, p.name AS product_name, r.order_id, o.order_no,
+               r.order_item_id, oi.sku_name, u.username, r.anonymous, r.rating,
+               r.content, r.status, r.create_time, r.update_time
+        FROM product_review r
+        JOIN "user" u ON u.id = r.user_id
+        JOIN product p ON p.id = r.product_id
+        LEFT JOIN "order" o ON o.id = r.order_id
+        LEFT JOIN order_item oi ON oi.id = r.order_item_id
+    </sql>
+
+    <sql id="adminReviewWhere">
+        <where>
+            <if test="productId != null">
+                AND r.product_id = #{productId}
+            </if>
+            <if test="status != null">
+                AND r.status = #{status}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (r.content ILIKE '%' || #{keyword} || '%'
+                     OR u.username ILIKE '%' || #{keyword} || '%'
+                     OR p.name ILIKE '%' || #{keyword} || '%'
+                     OR o.order_no ILIKE '%' || #{keyword} || '%')
+            </if>
+        </where>
+    </sql>
+
+    <select id="countAdmin" resultType="long">
+        SELECT COUNT(*)
+        FROM product_review r
+        JOIN "user" u ON u.id = r.user_id
+        JOIN product p ON p.id = r.product_id
+        LEFT JOIN "order" o ON o.id = r.order_id
+        <include refid="adminReviewWhere"/>
+    </select>
+
+    <select id="findAdminPage" resultMap="adminReviewViewMap">
+        <include refid="adminReviewSelect"/>
+        <include refid="adminReviewWhere"/>
+        ORDER BY r.create_time DESC, r.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="findAdminById" resultMap="adminReviewViewMap">
+        <include refid="adminReviewSelect"/>
+        WHERE r.id = #{id}
+    </select>
+
+    <update id="updateStatus">
+        UPDATE product_review
+        SET status = #{status}, update_time = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
 </mapper>

@@ -280,6 +280,7 @@
         if (user && Number(user.role) === 1) {
             links.push({ key: 'admin-product', href: 'admin-product.html', text: '商品管理' });
             links.push({ key: 'admin-category', href: 'admin-category.html', text: '分类管理' });
+            links.push({ key: 'admin-review', href: 'admin-review.html', text: '评价管理' });
             links.push({ key: 'admin-payment', href: 'admin-payment.html', text: '支付运营' });
             links.push({ key: 'admin-refund', href: 'admin-refund.html', text: '售后工作台' });
             links.push({ key: 'admin-after-sale', href: 'admin-after-sale.html', text: '售后工单' });

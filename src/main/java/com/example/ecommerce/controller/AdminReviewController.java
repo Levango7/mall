@@ -1,0 +1,53 @@
+package com.example.ecommerce.controller;
+
+import com.example.ecommerce.common.ApiResponse;
+import com.example.ecommerce.common.CurrentUser;
+import com.example.ecommerce.dto.AdminReviewView;
+import com.example.ecommerce.dto.PageView;
+import com.example.ecommerce.entity.User;
+import com.example.ecommerce.service.ProductReviewService;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import javax.servlet.http.HttpSession;
+
+/** 管理端商品评价：分页筛选与展示状态控制。 */
+@RestController
+@RequestMapping("/api/admin/review")
+public class AdminReviewController {
+    private final ProductReviewService productReviewService;
+
+    public AdminReviewController(ProductReviewService productReviewService) {
+        this.productReviewService = productReviewService;
+    }
+
+    @GetMapping("/page")
+    public ApiResponse<PageView<AdminReviewView>> page(
+            @RequestParam(required = false) Long productId,
+            @RequestParam(required = false) Integer status,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int size,
+            HttpSession session) {
+        requireAdmin(session);
+        return ApiResponse.success(productReviewService.listAdmin(
+                productId, status, keyword, page, size));
+    }
+
+    @PutMapping("/{id}/status")
+    public ApiResponse<AdminReviewView> updateStatus(@PathVariable Long id,
+                                                     @RequestParam Integer status,
+                                                     HttpSession session) {
+        requireAdmin(session);
+        return ApiResponse.success(productReviewService.updateStatus(id, status));
+    }
+
+    private void requireAdmin(HttpSession session) {
+        User user = CurrentUser.get(session);
+        CurrentUser.requireAdmin(user);
+    }
+}

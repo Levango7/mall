@@ -1,5 +1,6 @@
 package com.example.ecommerce.mapper;
 
+import com.example.ecommerce.dto.AdminReviewView;
 import com.example.ecommerce.dto.ProductReviewView;
 import com.example.ecommerce.entity.ProductReview;
 import org.apache.ibatis.annotations.Mapper;
@@ -12,6 +13,20 @@ import java.util.List;
 @Mapper
 public interface ProductReviewMapper {
     void insert(ProductReview review);
+
+    List<AdminReviewView> findAdminPage(@Param("productId") Long productId,
+                                        @Param("status") Integer status,
+                                        @Param("keyword") String keyword,
+                                        @Param("offset") int offset,
+                                        @Param("limit") int limit);
+
+    long countAdmin(@Param("productId") Long productId,
+                    @Param("status") Integer status,
+                    @Param("keyword") String keyword);
+
+    AdminReviewView findAdminById(@Param("id") Long id);
+
+    int updateStatus(@Param("id") Long id, @Param("status") Integer status);
 
     ProductReview findById(@Param("id") Long id);
 

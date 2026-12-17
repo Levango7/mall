@@ -55,14 +55,29 @@ class FrontendSmokeIntegrationTest {
     @Test
     void couponCenterAndAdminCouponPagesAreServed() throws Exception {
         assertThat(getUtf8("/coupon-center.html")).contains("领券中心", "/coupon/available",
-                "scopeNames", "指定商品", "指定类目");
+                "scopeNames", "指定商品", "指定类目",
+                "id=\"mineTab\"", "我的优惠券", "/coupon/list", "id=\"mineStatusFilter\"",
+                "mineStatusFilter", "已锁定", "已过期", "去使用", "查看订单 #",
+                "createMineCard", "loadMine");
         assertThat(getUtf8("/admin-coupon.html")).contains("优惠券管理", "/admin/coupon/templates",
                 "id=\"scopeType\"", "id=\"scopeTargetList\"", "id=\"scopeKeyword\"",
                 "/product/admin/page", "/category/admin/list", "targetIds", "scopeSummary");
         assertThat(getUtf8("/checkout.html")).contains("couponScopeLabel", "scopeNames",
                 "适用范围：", "已按所选优惠券试算");
         assertThat(getUtf8("/common.js")).contains("coupon-center.html", "admin-coupon.html");
-        assertThat(getUtf8("/common.css")).contains(".scope-target-list", ".scope-target-item");
+        assertThat(getUtf8("/common.css")).contains(".scope-target-list", ".scope-target-item",
+                ".coupon-card.is-inactive .coupon-card-header");
+    }
+
+    @Test
+    void adminReviewPageAndNavEntryAreServed() throws Exception {
+        String page = getUtf8("/admin-review.html");
+        assertThat(page).contains("评价管理", "requireUser('admin-review')",
+                "只有管理员可以访问评价管理", "id=\"statusFilter\"", "id=\"keywordFilter\"",
+                "id=\"reviewPager\"", "/admin/review/page", "/admin/review/",
+                "createReviewRow", "评分", "评价内容", "匿名展示", "隐藏", "恢复展示",
+                "不再计入商品评分与公开列表", "review-content", "review-table");
+        assertThat(getUtf8("/common.js")).contains("admin-review.html", "评价管理");
     }
 
     @Test

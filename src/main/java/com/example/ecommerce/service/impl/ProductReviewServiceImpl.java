@@ -1,7 +1,9 @@
 package com.example.ecommerce.service.impl;
 
 import com.example.ecommerce.common.BusinessException;
+import com.example.ecommerce.dto.AdminReviewView;
 import com.example.ecommerce.dto.OrderStatus;
+import com.example.ecommerce.dto.PageView;
 import com.example.ecommerce.dto.ProductReviewListView;
 import com.example.ecommerce.dto.ProductReviewRequest;
 import com.example.ecommerce.dto.ProductReviewView;
@@ -113,6 +115,53 @@ public class ProductReviewServiceImpl implements ProductReviewService {
         if (productId == null || productId <= 0 || productMapper.findById(productId) == null) {
             throw BusinessException.notFound("商品不存在");
         }
+    }
+
+    @Override
+    public PageView<AdminReviewView> listAdmin(Long productId, Integer status, String keyword,
+                                                int page, int size) {
+        if (page < 1) {
+            throw BusinessException.badRequest("页码必须大于 0");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw BusinessException.badRequest("每页数量应在 1-" + MAX_PAGE_SIZE + " 之间");
+        }
+        if (productId != null && productId <= 0) {
+            throw BusinessException.badRequest("商品 ID 不合法");
+        }
+        if (status != null && status != 0 && status != 1) {
+            throw BusinessException.badRequest("评价状态不合法");
+        }
+        String normalizedKeyword = keyword == null ? null : keyword.trim();
+        if (normalizedKeyword != null && normalizedKeyword.isEmpty()) {
+            normalizedKeyword = null;
+        }
+        if (normalizedKeyword != null && normalizedKeyword.length() > 64) {
+            throw BusinessException.badRequest("关键字不能超过 64 个字符");
+        }
+        long total = reviewMapper.countAdmin(productId, status, normalizedKeyword);
+        List<AdminReviewView> items = total == 0
+                ? Collections.emptyList()
+                : reviewMapper.findAdminPage(productId, status, normalizedKeyword,
+                        (page - 1) * size, size);
+        return new PageView<>(items, page, size, total);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AdminReviewView updateStatus(Long id, Integer status) {
+        if (id == null || id <= 0) {
+            throw BusinessException.badRequest("评价 ID 不合法");
+        }
+        if (status == null || (status != 0 && status != 1)) {
+            throw BusinessException.badRequest("评价状态不合法");
+        }
+        ProductReview review = reviewMapper.findById(id);
+        if (review == null) {
+            throw BusinessException.notFound("评价不存在");
+        }
+        reviewMapper.updateStatus(id, status);
+        return reviewMapper.findAdminById(id);
     }
 
     private int requireRating(Integer rating) {

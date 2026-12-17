@@ -746,6 +746,10 @@ body {
     background: linear-gradient(135deg, #fd7e14, #ffb066);
 }
 
+.coupon-card.is-inactive .coupon-card-header {
+    background: linear-gradient(135deg, #6c757d, #adb5bd);
+}
+
 .coupon-name {
     font-size: 1.05rem;
     font-weight: 600;

@@ -204,7 +204,7 @@ class ProductReviewFavoriteIntegrationTest {
                         + "create_time, update_time) VALUES (?, ?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, "
                         + "CURRENT_TIMESTAMP) RETURNING id",
                 Long.class, name, name + "描述", new BigDecimal("99.00"), stock,
-                "images/product-phone.svg", status);
+                "images/products/iphone-14-pro.svg", status);
         return id == null ? 0L : id;
     }
 
